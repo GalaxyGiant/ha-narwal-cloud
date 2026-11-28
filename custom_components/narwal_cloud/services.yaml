@@ -1,0 +1,32 @@
+probe_history:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: narwal_cloud
+    topics:
+      required: false
+      default:
+        - info/get_clean_time_line
+      selector:
+        select:
+          multiple: true
+          options:
+            - info/get_clean_time_line
+            - report/clean_report
+            - clean/report
+            - clean/current_clean_task/get
+    listen_seconds:
+      required: false
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 600
+          unit_of_measurement: s
+    include_status:
+      required: false
+      default: false
+      selector:
+        boolean:

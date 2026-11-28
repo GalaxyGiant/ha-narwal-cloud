@@ -100,5 +100,29 @@
         }
       }
     }
+  },
+  "services": {
+    "probe_history": {
+      "name": "Probe cleaning history",
+      "description": "Requests read-only history/report data from the robot and returns every message received during the listen window, with undecoded protobuf fields.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Narwal Cloud entry to use. Defaults to the first loaded entry."
+        },
+        "topics": {
+          "name": "Requests",
+          "description": "Read-only request topics to send."
+        },
+        "listen_seconds": {
+          "name": "Listen time",
+          "description": "How long to collect messages after sending the requests."
+        },
+        "include_status": {
+          "name": "Include status broadcasts",
+          "description": "Also return the frequent robot and working status broadcasts."
+        }
+      }
+    }
   }
 }

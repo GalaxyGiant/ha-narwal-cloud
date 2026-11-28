@@ -1,5 +1,22 @@
 # 변경 기록 / Changelog
 
+## 0.9.4
+
+### 한국어
+
+- 청소 기록(앱 "여정") 분석용 진단 서비스 `narwal_cloud.probe_history`를
+  추가했습니다. 읽기 전용 요청(`info/get_clean_time_line` 등)을 보내고, 대기
+  시간 동안 받은 메시지와 `report/clean_report` 방송을 필드 번호 그대로
+  돌려줍니다. 제어 명령은 보낼 수 없습니다.
+
+### English
+
+- Added the `narwal_cloud.probe_history` diagnostic service for cleaning
+  history analysis. It sends read-only requests (such as
+  `info/get_clean_time_line`) and returns every message, including
+  `report/clean_report` broadcasts, received during the listen window as
+  undecoded protobuf fields. Control topics are rejected.
+
 ## 0.9.3
 
 ### 한국어

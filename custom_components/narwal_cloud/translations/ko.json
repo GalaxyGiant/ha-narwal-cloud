@@ -76,5 +76,29 @@
         "data": { "scan_interval": "갱신 주기(초)" }
       }
     }
+  },
+  "services": {
+    "probe_history": {
+      "name": "청소 기록 조사",
+      "description": "로봇에 읽기 전용 기록·리포트 요청을 보내고, 대기 시간 동안 받은 모든 메시지를 해석 전 필드 그대로 돌려줍니다.",
+      "fields": {
+        "config_entry_id": {
+          "name": "설정 항목",
+          "description": "사용할 Narwal Cloud 설정입니다. 비우면 처음 로드된 설정을 씁니다."
+        },
+        "topics": {
+          "name": "요청",
+          "description": "보낼 읽기 전용 요청 토픽입니다."
+        },
+        "listen_seconds": {
+          "name": "대기 시간",
+          "description": "요청을 보낸 뒤 메시지를 모을 시간입니다."
+        },
+        "include_status": {
+          "name": "상태 방송 포함",
+          "description": "자주 오는 로봇·작업 상태 방송도 함께 돌려줍니다."
+        }
+      }
+    }
   }
 }

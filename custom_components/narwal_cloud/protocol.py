@@ -267,6 +267,104 @@ def parse_base_status_response(payload: bytes) -> dict[str, int]:
     return {"battery_percentage": battery}
 
 
+_MAX_DESCRIBE_DEPTH = 8
+_MAX_HEX_BYTES = 512
+
+
+def _printable_text(value: bytes) -> str | None:
+    """Return UTF-8 text when a length-delimited value looks like a string."""
+    if not value:
+        return ""
+    try:
+        text = value.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if all(char.isprintable() or char in "\r\n\t" for char in text):
+        return text
+    return None
+
+
+def _describe_scalar(item: ProtoField) -> int | float | str:
+    raw = bytes(item.value) if isinstance(item.value, bytes) else b""
+    if item.wire_type == 5:
+        number = struct.unpack("<f", raw)[0]
+        if number == number and abs(number) < 1e9:
+            return round(number, 4)
+        return struct.unpack("<I", raw)[0]
+    if item.wire_type == 1:
+        number = struct.unpack("<d", raw)[0]
+        if number == number and abs(number) < 1e15:
+            return round(number, 4)
+        return struct.unpack("<Q", raw)[0]
+    return int(item.value)
+
+
+def describe_fields(
+    data: bytes, prefix: str = "", depth: int = 0
+) -> dict[str, int | float | str]:
+    """Flatten an unknown protobuf message into ``path: value`` pairs.
+
+    Narwal publishes no schemas, so history/report payloads are exposed in
+    this neutral form until their field meanings are confirmed. Nested
+    messages use dotted paths and repeated fields get ``[index]`` suffixes.
+    Length-delimited values that are not valid messages are shown as text
+    or, for binary data, as truncated hex.
+    """
+    output: dict[str, int | float | str] = {}
+    fields = decode_fields(data)
+    counts: dict[int, int] = {}
+    for item in fields:
+        counts[item.number] = counts.get(item.number, 0) + 1
+    seen: dict[int, int] = {}
+    for item in fields:
+        index = seen.get(item.number, 0)
+        seen[item.number] = index + 1
+        path = f"{prefix}{item.number}"
+        if counts[item.number] > 1:
+            path = f"{path}[{index}]"
+        if item.wire_type != 2:
+            output[path] = _describe_scalar(item)
+            continue
+        value = bytes(item.value)
+        # Encoded messages almost always contain control bytes (keys and
+        # lengths below 0x20), so fully printable values are treated as text.
+        text = _printable_text(value)
+        if text is not None:
+            output[path] = text
+            continue
+        nested: dict[str, int | float | str] | None = None
+        if depth < _MAX_DESCRIBE_DEPTH:
+            try:
+                nested = describe_fields(value, f"{path}.", depth + 1)
+            except (ValueError, struct.error):
+                nested = None
+        if nested:
+            output.update(nested)
+        else:
+            shown = value[:_MAX_HEX_BYTES].hex()
+            if len(value) > _MAX_HEX_BYTES:
+                shown = f"{shown}... ({len(value)} bytes)"
+            output[path] = f"hex:{shown}"
+    return output
+
+
+def describe_payload(payload: bytes) -> dict[str, object]:
+    """Describe a Narwal MQTT payload, splitting the transport header if any."""
+    result: dict[str, object] = {"size": len(payload)}
+    body = payload
+    try:
+        header, body = unwrap_transport(payload)
+        result["header"] = describe_fields(header)
+    except ValueError:
+        pass
+    try:
+        result["fields"] = describe_fields(body)
+    except (ValueError, struct.error) as err:
+        result["error"] = str(err)
+        result["hex"] = body[:_MAX_HEX_BYTES].hex()
+    return result
+
+
 def parse_clean_plans_response(payload: bytes) -> tuple[NarwalCleanPlan, ...]:
     """Parse official cleaning-plan room templates.
 

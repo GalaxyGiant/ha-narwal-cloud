@@ -523,6 +523,159 @@ async def async_request_base_status(
     return responses[-1]
 
 
+PROBE_BROADCAST_SUFFIXES = (
+    "status/robot_base_status",
+    "status/working_status",
+    "status/time_line_status",
+    "report/clean_report",
+    "clean/report",
+)
+
+# Read-only history/report requests seen in Narwal app and robot traffic.
+# Anything else is rejected so the diagnostic cannot send control commands.
+PROBE_REQUEST_SUFFIXES = (
+    "info/get_clean_time_line",
+    "report/clean_report",
+    "clean/report",
+    "clean/current_clean_task/get",
+)
+
+
+async def async_probe(
+    broker_url: str,
+    access_token: str,
+    client_uuid: str,
+    product_id: str,
+    device_id: str,
+    request_suffixes: tuple[str, ...],
+    listen_seconds: float,
+) -> list[tuple[str, bytes]]:
+    """Send read-only requests and collect every message for a time window.
+
+    Returns ``(topic suffix, payload)`` pairs in arrival order. Unlike the
+    command helpers this never waits for one specific response, so silent
+    firmware simply produces fewer messages instead of a timeout error.
+    """
+    for suffix in request_suffixes:
+        if suffix not in PROBE_REQUEST_SUFFIXES:
+            raise ValueError(f"Unsupported Narwal probe topic: {suffix}")
+
+    parsed = urlparse(broker_url)
+    host = parsed.hostname
+    if not host:
+        raise NarwalMqttError("Narwal returned an invalid broker address")
+    port = parsed.port or 8883
+    client_id = f"app_{client_uuid}_{uuid.uuid4()}"
+    base = f"/{product_id}/{device_id}/"
+
+    connect_body = (
+        _field("MQTT")
+        + bytes([5, 0xC2])
+        + (30).to_bytes(2, "big")
+        + b"\x00"
+        + _field(client_id)
+        + _field(client_uuid)
+        + _field(access_token)
+    )
+
+    requests: list[tuple[str, bytes, str]] = [
+        (
+            "common/active_robot_publish",
+            _active_robot_body(),
+            f"{base}common/active_robot_publish/response",
+        ),
+        ("common/notify_app_event", b"\x08\x01", f"{base}general/service/response"),
+    ]
+    requests.extend(
+        (suffix, b"", f"{base}{suffix}/response") for suffix in request_suffixes
+    )
+    subscriptions = [f"{base}{suffix}" for suffix in PROBE_BROADCAST_SUFFIXES]
+    subscriptions.extend(
+        response for _, _, response in requests if response not in subscriptions
+    )
+
+    loop = asyncio.get_running_loop()
+    captured: list[tuple[str, bytes]] = []
+    context = await _async_get_ssl_context()
+    writer: asyncio.StreamWriter | None = None
+    stage = "connect"
+
+    async def _read_packet(timeout: float) -> tuple[int, bytes]:
+        packet_type = (
+            await asyncio.wait_for(reader.readexactly(1), timeout=timeout)
+        )[0] >> 4
+        remaining = await asyncio.wait_for(_read_varint(reader), timeout=15)
+        body = await asyncio.wait_for(reader.readexactly(remaining), timeout=15)
+        return packet_type, body
+
+    def _capture(packet_type: int, body: bytes) -> None:
+        if packet_type != 3:
+            return
+        topic = _mqtt_publish_topic(body)
+        suffix = topic[len(base) :] if topic.startswith(base) else topic
+        captured.append((suffix, _mqtt_publish_payload(body)))
+
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port, ssl=context, server_hostname=host),
+            timeout=15,
+        )
+        writer.write(b"\x10" + _varint(len(connect_body)) + connect_body)
+        await writer.drain()
+        stage = "CONNACK"
+        packet_type, body = await _read_packet(15)
+        if packet_type != 2 or len(body) < 2 or body[1] != 0:
+            raise NarwalMqttError("Narwal rejected the MQTT session")
+
+        subscribe_body = b"\xff\xfd\x00" + b"".join(
+            _field(topic) + b"\x00" for topic in subscriptions
+        )
+        writer.write(b"\x82" + _varint(len(subscribe_body)) + subscribe_body)
+        await writer.drain()
+        stage = "SUBACK"
+        while True:
+            packet_type, body = await _read_packet(15)
+            if packet_type == 9:
+                break
+            _capture(packet_type, body)
+
+        stage = "requests"
+        for index, (suffix, command_body, response_topic) in enumerate(requests):
+            payload = _task_payload(client_uuid, response_topic, command_body)
+            publish_body = _field(base + suffix) + b"\x00" + payload
+            writer.write(b"\x30" + _varint(len(publish_body)) + publish_body)
+            await writer.drain()
+            if index == 0:
+                # Match the app's pause between activation and its read burst.
+                await asyncio.sleep(1)
+
+        stage = "listen"
+        deadline = loop.time() + listen_seconds
+        while (remaining_time := deadline - loop.time()) > 0:
+            try:
+                packet_type, body = await _read_packet(remaining_time)
+            except TimeoutError:
+                break
+            _capture(packet_type, body)
+        return captured
+    except (OSError, TimeoutError, asyncio.IncompleteReadError) as err:
+        raise NarwalMqttError(
+            f"Unable to run the Narwal probe during {stage}"
+        ) from err
+    finally:
+        if writer is not None:
+            try:
+                writer.write(b"\xE0\x00")
+                await writer.drain()
+            except (OSError, ConnectionError):
+                pass
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except (OSError, ConnectionError):
+                pass
+
+
 async def async_publish_task_command(
     broker_url: str,
     access_token: str,
