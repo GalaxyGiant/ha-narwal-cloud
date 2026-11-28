@@ -1,5 +1,22 @@
 # 변경 기록 / Changelog
 
+## 0.9.3
+
+### 한국어
+
+- 원본 저장소 PR #10(jacky8hyf)을 반영했습니다.
+- 지역별 클라우드 서버를 지원합니다(기본값 KR). 기존 설정에는 지역 값이 자동으로 채워집니다.
+- v2 이메일 로그인 요청 형식을 수정했습니다.
+- MQTT 연결 시 SSL 차단 호출 경고를 수정했습니다.
+
+### English
+
+- Merged upstream PR #10 (jacky8hyf).
+- Added multi-region cloud gateway support (default KR); existing entries get
+  the country filled in automatically.
+- Fixed the v2 email login payload.
+- Fixed the blocking SSL call warning in the MQTT client.
+
 ## 0.9.2
 
 ### 한국어

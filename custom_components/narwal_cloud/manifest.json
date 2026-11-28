@@ -3,8 +3,8 @@
   "name": "Narwal Cloud (unofficial)",
   "codeowners": [],
   "config_flow": true,
-  "documentation": "https://github.com/mk0000001/ha-narwal-cloud",
+  "documentation": "https://github.com/GalaxyGiant/ha-narwal-cloud",
   "iot_class": "cloud_polling",
   "requirements": [],
-  "version": "0.9.2"
+  "version": "0.9.3"
 }
