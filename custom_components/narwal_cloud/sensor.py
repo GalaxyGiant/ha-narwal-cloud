@@ -1,7 +1,8 @@
-"""Consumable lifetime sensors for Narwal Cloud."""
+"""Status, cleaning history, and consumable sensors for Narwal Cloud."""
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import math
 from typing import Any
 
@@ -11,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfArea, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -19,6 +20,16 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, NAME
 from .coordinator import NarwalCloudCoordinator
+from .map_renderer import resolve_room_names
+
+# Only expose the 5 consumables shown in the Narwal app's Parts & Consumables tab.
+CONSUMABLE_SPEC_BY_TYPE: dict[int, tuple[str, str, str]] = {
+    20: ("consumable_dust_bag", UnitOfTime.DAYS, "mdi:delete-outline"),
+    24: ("consumable_insert_bin", UnitOfTime.HOURS, "mdi:air-filter"),
+    2: ("consumable_mop", UnitOfTime.HOURS, "mdi:spray-bottle"),
+    3: ("consumable_side_brush", UnitOfTime.HOURS, "mdi:fan"),
+    5: ("consumable_roller_brush", UnitOfTime.HOURS, "mdi:roller-skate"),
+}
 
 
 async def async_setup_entry(
@@ -26,25 +37,34 @@ async def async_setup_entry(
     entry: ConfigEntry[NarwalCloudCoordinator],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Add robot state and consumable sensors."""
+    """Add robot state, cleaning history, and consumable sensors."""
     coordinator = entry.runtime_data
     async_add_entities(
         [
             NarwalBatterySensor(coordinator),
             NarwalStatusSensor(coordinator, "movement_status"),
             NarwalStatusSensor(coordinator, "cleaning_status"),
+            NarwalLastCleanTimestampSensor(coordinator, "last_clean_start_time", "start_time"),
+            NarwalLastCleanTimestampSensor(coordinator, "last_clean_end_time", "end_time"),
+            NarwalLastCleanAreaSensor(coordinator),
+            NarwalLastCleanDurationSensor(coordinator),
+            NarwalLastCleanRoomsSensor(coordinator),
         ]
     )
-    current_codes: set[str] = set()
+    current_types: set[int] = set()
 
     @callback
     def async_add_new_consumables() -> None:
         new_entities: list[SensorEntity] = []
         for item in coordinator.data.get("consumables", []):
-            code = str(item.get("consumables_code") or item.get("type"))
-            if code not in current_codes:
-                current_codes.add(code)
-                new_entities.append(NarwalConsumableSensor(coordinator, item))
+            item_type = item.get("type")
+            if (
+                isinstance(item_type, int)
+                and item_type in CONSUMABLE_SPEC_BY_TYPE
+                and item_type not in current_types
+            ):
+                current_types.add(item_type)
+                new_entities.append(NarwalConsumableSensor(coordinator, item_type))
         if new_entities:
             async_add_entities(new_entities)
 
@@ -96,12 +116,41 @@ def movement_status(status: dict[str, Any]) -> str:
     return "cleaning"
 
 
-class NarwalBatterySensor(
-    CoordinatorEntity[NarwalCloudCoordinator], SensorEntity
-):
+def _latest_report(coordinator: NarwalCloudCoordinator) -> dict[str, Any]:
+    """Return the latest detailed report, falling back to latest work record."""
+    detail = coordinator.data.get("latest_detail")
+    if isinstance(detail, dict):
+        return detail
+    record = coordinator.data.get("latest_record")
+    if isinstance(record, dict):
+        return record
+    return {}
+
+
+def _format_duration_ko(seconds: int) -> str:
+    mins, secs = divmod(max(0, int(seconds)), 60)
+    hours, mins = divmod(mins, 60)
+    if hours:
+        return f"{hours}시간 {mins}분 {secs}초"
+    if mins:
+        return f"{mins}분 {secs}초"
+    return f"{secs}초"
+
+
+class _NarwalBaseSensor(CoordinatorEntity[NarwalCloudCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return DeviceInfo(
+            identifiers={(DOMAIN, self.coordinator.device_id)},
+            manufacturer=NAME,
+        )
+
+
+class NarwalBatterySensor(_NarwalBaseSensor):
     """Expose battery as a first-class device-page sensor."""
 
-    _attr_has_entity_name = True
     _attr_translation_key = "battery"
     _attr_device_class = SensorDeviceClass.BATTERY
     _attr_native_unit_of_measurement = PERCENTAGE
@@ -112,28 +161,16 @@ class NarwalBatterySensor(
         self._attr_unique_id = f"{coordinator.device_id}_battery"
 
     @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self.coordinator.device_id)},
-            manufacturer=NAME,
-        )
-
-    @property
     def native_value(self) -> int | None:
         return battery_percentage(self.coordinator.data["status"])
 
 
-class NarwalStatusSensor(
-    CoordinatorEntity[NarwalCloudCoordinator], SensorEntity
-):
-    """Expose Samsung-style movement and cleaning state entries."""
+class NarwalStatusSensor(_NarwalBaseSensor):
+    """Expose movement and cleaning state entries."""
 
-    _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.ENUM
 
-    def __init__(
-        self, coordinator: NarwalCloudCoordinator, key: str
-    ) -> None:
+    def __init__(self, coordinator: NarwalCloudCoordinator, key: str) -> None:
         super().__init__(coordinator)
         self._key = key
         self._attr_translation_key = key
@@ -161,13 +198,6 @@ class NarwalStatusSensor(
         )
 
     @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self.coordinator.device_id)},
-            manufacturer=NAME,
-        )
-
-    @property
     def native_value(self) -> str:
         status = self.coordinator.data["status"]
         current = movement_status(status)
@@ -178,41 +208,146 @@ class NarwalStatusSensor(
         return current
 
 
-class NarwalConsumableSensor(
-    CoordinatorEntity[NarwalCloudCoordinator], SensorEntity
-):
-    """Remaining replacement time for one consumable."""
+class NarwalLastCleanTimestampSensor(_NarwalBaseSensor):
+    """Start or end timestamp of the most recent completed cleaning task."""
 
-    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:clock-outline"
+
+    def __init__(
+        self,
+        coordinator: NarwalCloudCoordinator,
+        key: str,
+        field: str,
+    ) -> None:
+        super().__init__(coordinator)
+        self._field = field
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{coordinator.device_id}_{key}"
+
+    @property
+    def native_value(self) -> datetime | None:
+        ts = _latest_report(self.coordinator).get(self._field)
+        if ts is None:
+            return None
+        try:
+            return datetime.fromtimestamp(int(ts), tz=timezone.utc)
+        except (TypeError, ValueError, OSError):
+            return None
+
+
+class NarwalLastCleanAreaSensor(_NarwalBaseSensor):
+    """Cleaned area (m²) of the most recent completed cleaning task."""
+
+    _attr_translation_key = "last_clean_area"
+    _attr_device_class = SensorDeviceClass.AREA
+    _attr_native_unit_of_measurement = UnitOfArea.SQUARE_METERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:texture-box"
+
+    def __init__(self, coordinator: NarwalCloudCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_id}_last_clean_area"
+
+    @property
+    def native_value(self) -> float | None:
+        val = _latest_report(self.coordinator).get("area")
+        if val is None:
+            return None
+        try:
+            return round(float(val), 2)
+        except (TypeError, ValueError):
+            return None
+
+
+class NarwalLastCleanDurationSensor(_NarwalBaseSensor):
+    """Duration (seconds) of the most recent completed cleaning task."""
+
+    _attr_translation_key = "last_clean_duration"
     _attr_device_class = SensorDeviceClass.DURATION
-    _attr_icon = "mdi:timer-outline"
-    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:timer-check-outline"
+
+    def __init__(self, coordinator: NarwalCloudCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_id}_last_clean_duration"
+
+    @property
+    def native_value(self) -> int | None:
+        val = _latest_report(self.coordinator).get("duration")
+        if val is None:
+            return None
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        val = self.native_value
+        if val is None:
+            return {}
+        return {
+            "formatted": _format_duration_ko(val),
+            "minutes": round(val / 60, 1),
+        }
+
+
+class NarwalLastCleanRoomsSensor(_NarwalBaseSensor):
+    """Cleaned room names of the most recent completed cleaning task."""
+
+    _attr_translation_key = "last_clean_rooms"
+    _attr_icon = "mdi:floor-plan"
+
+    def __init__(self, coordinator: NarwalCloudCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_id}_last_clean_rooms"
+
+    @property
+    def native_value(self) -> str | None:
+        report = _latest_report(self.coordinator)
+        if not report:
+            return None
+        names = resolve_room_names(report.get("room_infos") or [])
+        order = report.get("clean_order") or []
+        cleaned = [names.get(int(rid), f"방 {rid}") for rid in order]
+        return ", ".join(cleaned) if cleaned else "전체"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        report = _latest_report(self.coordinator)
+        if not report:
+            return {}
+        return {
+            "room_ids": report.get("clean_order") or [],
+            "percent": report.get("percent"),
+            "record_id": report.get("record_id"),
+        }
+
+
+class NarwalConsumableSensor(_NarwalBaseSensor):
+    """Remaining replacement lifetime for one of the 5 tracked consumables."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
         self,
         coordinator: NarwalCloudCoordinator,
-        item: dict[str, Any],
+        item_type: int,
     ) -> None:
         super().__init__(coordinator)
-        self._code = str(item.get("consumables_code") or item["type"])
-        self._fallback_name = str(item["name"])
-        self._attr_name = self._fallback_name
-        self._attr_unique_id = (
-            f"{coordinator.device_id}_consumable_{self._code}"
-        )
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self.coordinator.device_id)},
-            manufacturer=NAME,
-        )
+        self._type = item_type
+        translation_key, unit, icon = CONSUMABLE_SPEC_BY_TYPE[item_type]
+        self._attr_translation_key = translation_key
+        self._attr_native_unit_of_measurement = unit
+        self._attr_icon = icon
+        self._attr_unique_id = f"{coordinator.device_id}_{translation_key}"
 
     def _item(self) -> dict[str, Any] | None:
         for item in self.coordinator.data.get("consumables", []):
-            code = str(item.get("consumables_code") or item.get("type"))
-            if code == self._code:
+            if item.get("type") == self._type:
                 return item
         return None
 
@@ -223,7 +358,8 @@ class NarwalConsumableSensor(
             return None
         total = int(item["total_duration"])
         used = max(0, int(item["usage_duration"]))
-        return max(0, math.ceil((total - used) / 3600))
+        divisor = 86400 if self._type == 20 else 3600
+        return max(0, math.ceil((total - used) / divisor))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -233,9 +369,18 @@ class NarwalConsumableSensor(
         total = int(item["total_duration"])
         used = max(0, int(item["usage_duration"]))
         remaining = max(0, total - used)
-        return {
-            "remaining_percent": round(remaining / total * 100, 1),
-            "used_hours": round(used / 3600, 1),
-            "total_hours": round(total / 3600, 1),
+        divisor = 86400 if self._type == 20 else 3600
+        unit_label = "days" if self._type == 20 else "hours"
+        attrs: dict[str, Any] = {
+            "remaining_percent": round(remaining / total * 100, 1) if total else 0.0,
+            f"used_{unit_label}": round(used / divisor, 1),
+            f"total_{unit_label}": round(total / divisor, 1),
             "replacement_hint": item.get("subtitle"),
         }
+        if self._type == 20:
+            dust_bag = self.coordinator.data.get("dust_bag") or {}
+            if "health_degree" in dust_bag:
+                attrs["health_degree"] = round(float(dust_bag["health_degree"]) * 100, 1)
+            if "day" in dust_bag:
+                attrs["installed_days"] = dust_bag["day"]
+        return attrs

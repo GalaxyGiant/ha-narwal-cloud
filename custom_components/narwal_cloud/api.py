@@ -28,7 +28,6 @@ from .auth import (
 )
 from .mqtt import (
     NarwalMqttError,
-    async_probe,
     async_publish_task_command,
     async_request,
     async_request_base_status,
@@ -36,7 +35,6 @@ from .mqtt import (
 from .protocol import (
     NarwalCleanPlan,
     NarwalMap,
-    describe_payload,
     parse_clean_plans_response,
     parse_base_status_response,
     parse_map_response,
@@ -445,6 +443,46 @@ class NarwalCloudClient:
             and item.get("progress_bar_switch") == 1
         ]
 
+    async def async_get_dust_bag_info(
+        self, device_id: str, product_id: str
+    ) -> dict[str, Any]:
+        """Return base-station dust bag health degree and usage days."""
+        payload = await self._request(
+            "GET",
+            "/clean-record-app-server/v1/baseStation/getDustBagHealthDegreeAndDay",
+            params={"device_id": device_id, "product_id": product_id},
+        )
+        result = payload.get("result")
+        return result if isinstance(result, dict) else {}
+
+    async def async_get_latest_work_record(
+        self, device_id: str, product_id: str
+    ) -> dict[str, Any] | None:
+        """Return the most recent completed work record summary."""
+        payload = await self._request(
+            "GET",
+            "/sweeper-map-scheme-app-server/v2/work_record/getLatestRecord",
+            params={"deviceId": device_id, "productId": product_id},
+        )
+        result = payload.get("result")
+        return result if isinstance(result, dict) else None
+
+    async def async_get_clean_record_detail(
+        self, device_id: str, product_id: str, clean_record_id: str
+    ) -> dict[str, Any] | None:
+        """Return full cleaning report details including map grid and trajectory."""
+        payload = await self._request(
+            "GET",
+            "/clean-record-app-server/v1/clean-record/detail",
+            params={
+                "device_id": device_id,
+                "product_id": product_id,
+                "clean_record_id": str(clean_record_id),
+            },
+        )
+        result = payload.get("result")
+        return result if isinstance(result, dict) else None
+
     async def async_send_task_command(
         self,
         device_id: str,
@@ -456,6 +494,7 @@ class NarwalCloudClient:
         suction: int = 2,
         humidity: int = 2,
         cycles: int = 1,
+        precision: int = 1,
         room_templates: dict[int, bytes] | None = None,
     ) -> None:
         """Send a captured task command through Narwal MQTT."""
@@ -473,6 +512,7 @@ class NarwalCloudClient:
                 suction=suction,
                 humidity=humidity,
                 cycles=cycles,
+                precision=precision,
                 room_templates=room_templates,
             )
         except NarwalMqttError as err:
@@ -536,30 +576,3 @@ class NarwalCloudClient:
             return parse_clean_plans_response(payload)
         except (NarwalMqttError, TimeoutError, ValueError) as err:
             raise NarwalCloudError("Unable to read Narwal cleaning plans") from err
-
-    async def async_probe_history(
-        self,
-        device_id: str,
-        product_id: str,
-        request_suffixes: tuple[str, ...],
-        listen_seconds: float,
-    ) -> list[dict[str, Any]]:
-        """Collect undecoded history/report messages for field analysis."""
-        broker_url = await self.async_get_broker_url()
-        try:
-            async with asyncio.timeout(listen_seconds + 60):
-                messages = await async_probe(
-                    broker_url,
-                    self.access_token,
-                    self.client_uuid,
-                    product_id,
-                    device_id,
-                    request_suffixes,
-                    listen_seconds,
-                )
-        except (NarwalMqttError, TimeoutError) as err:
-            raise NarwalCloudError("Unable to probe Narwal history") from err
-        return [
-            {"topic": topic, **describe_payload(payload)}
-            for topic, payload in messages
-        ]

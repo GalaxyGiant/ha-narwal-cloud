@@ -26,6 +26,8 @@ from .select import (
     CYCLE_OPTIONS,
     HUMIDITY_OPTIONS,
     MODE_OPTIONS,
+    PRECISION_OPTIONS,
+    STRATEGY_OPTIONS,
     SUCTION_OPTIONS,
 )
 
@@ -102,14 +104,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
 
     @property
     def fan_speed(self) -> str | None:
-        return next(
-            (
-                name
-                for name, value in SUCTION_OPTIONS.items()
-                if value == self.coordinator.suction_power
-            ),
-            None,
-        )
+        return _option_name(SUCTION_OPTIONS, self.coordinator.suction_power)
 
     async def async_set_fan_speed(
         self, fan_speed: str, **kwargs: Any
@@ -129,7 +124,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
         await self.coordinator.async_request_refresh()
 
     async def async_start(self) -> None:
-        """Resume a paused task or create a new whole-house Freo Mind task."""
+        """Resume a paused task or start cleaning selected rooms (or all rooms)."""
         status = self.coordinator.data["status"]
         if (
             status.get("pause")
@@ -140,21 +135,27 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             room_ids = None
         else:
             action = "easy_clean_start"
-            room_ids = [
-                room.room_id for room in self.coordinator.map_data.rooms
-            ]
+            if not self.coordinator.map_data.rooms:
+                await self.coordinator.async_refresh_rooms()
+            all_room_ids = [room.room_id for room in self.coordinator.map_data.rooms]
+            if self.coordinator.selected_rooms:
+                room_ids = [
+                    rid for rid in all_room_ids if rid in self.coordinator.selected_rooms
+                ] or all_room_ids
+            else:
+                room_ids = all_room_ids
+        mode = self.coordinator.effective_cleaning_mode
         await self.coordinator.client.async_send_task_command(
             self.coordinator.device_id,
             self.coordinator.product_id,
             action,
             room_ids,
-            mode=self.coordinator.cleaning_mode,
+            mode=mode,
             suction=self.coordinator.suction_power,
             humidity=self.coordinator.mop_humidity,
             cycles=self.coordinator.cleaning_cycles,
-            room_templates=self.coordinator.room_templates_for_mode(
-                self.coordinator.cleaning_mode
-            ),
+            precision=self.coordinator.cleaning_precision,
+            room_templates=self.coordinator.room_templates_for_mode(mode),
         )
         await self.coordinator.async_request_refresh()
 
@@ -195,18 +196,18 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
                 room_ids.append(room_id)
         if not room_ids:
             raise ValueError("No valid Narwal rooms were selected")
+        mode = self.coordinator.effective_cleaning_mode
         await self.coordinator.client.async_send_task_command(
             self.coordinator.device_id,
             self.coordinator.product_id,
             "easy_clean_start",
             room_ids,
-            mode=self.coordinator.cleaning_mode,
+            mode=mode,
             suction=self.coordinator.suction_power,
             humidity=self.coordinator.mop_humidity,
             cycles=self.coordinator.cleaning_cycles,
-            room_templates=self.coordinator.room_templates_for_mode(
-                self.coordinator.cleaning_mode
-            ),
+            precision=self.coordinator.cleaning_precision,
+            room_templates=self.coordinator.room_templates_for_mode(mode),
         )
         await self.coordinator.async_request_refresh()
 
@@ -224,6 +225,9 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
         """Publish non-sensitive work state for automations and diagnostics."""
         status = self.coordinator.data["status"]
         pose = self.coordinator.map_data.robot_pose
+        room_name_by_id = {
+            room.room_id: room.name for room in self.coordinator.map_data.rooms
+        }
         return {
             "in_station": status.get("in_station"),
             "paused": status.get("pause"),
@@ -231,8 +235,14 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             "station_work": status.get("station_work"),
             "fault": status.get("fault"),
             "fault_code": status.get("fault_code"),
+            "clean_strategy": _option_name(
+                STRATEGY_OPTIONS, self.coordinator.clean_strategy
+            ),
             "cleaning_mode": _option_name(
                 MODE_OPTIONS, self.coordinator.cleaning_mode
+            ),
+            "cleaning_cycles": _option_name(
+                CYCLE_OPTIONS, self.coordinator.cleaning_cycles
             ),
             "suction_power": _option_name(
                 SUCTION_OPTIONS, self.coordinator.suction_power
@@ -240,9 +250,13 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             "mop_humidity": _option_name(
                 HUMIDITY_OPTIONS, self.coordinator.mop_humidity
             ),
-            "cleaning_cycles": _option_name(
-                CYCLE_OPTIONS, self.coordinator.cleaning_cycles
+            "cleaning_precision": _option_name(
+                PRECISION_OPTIONS, self.coordinator.cleaning_precision
             ),
+            "selected_rooms": [
+                room_name_by_id.get(rid, str(rid))
+                for rid in sorted(self.coordinator.selected_rooms)
+            ],
             "rooms": {
                 str(room.room_id): room.name
                 for room in self.coordinator.map_data.rooms
@@ -262,7 +276,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
         }
 
 
-def _option_name(options: dict[str, int], value: int) -> str | None:
+def _option_name(options: dict[str, Any], value: Any) -> str | None:
     return next(
         (name for name, option_value in options.items() if option_value == value),
         None,

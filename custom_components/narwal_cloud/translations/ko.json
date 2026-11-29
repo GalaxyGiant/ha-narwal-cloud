@@ -1,28 +1,95 @@
 {
   "entity": {
-    "binary_sensor": { "turbo_mode": { "name": "터보 모드" } },
     "camera": {
-      "map": { "name": "지도" },
+      "last_clean_map": { "name": "최근 청소 지도" },
+      "map": { "name": "실시간 지도" },
       "map_data": { "name": "지도 데이터" }
+    },
+    "select": {
+      "clean_strategy": {
+        "name": "청소 방식",
+        "state": {
+          "freo": "Freo 모드",
+          "custom": "사용자 정의"
+        }
+      },
+      "cleaning_mode": {
+        "name": "청소 모드",
+        "state": {
+          "vacuum_and_mop": "진공&물걸레",
+          "vacuum_then_mop": "진공 후 물걸레",
+          "vacuum": "진공 청소",
+          "mop": "물걸레 청소"
+        }
+      },
+      "cleaning_cycles": {
+        "name": "청소 횟수",
+        "state": {
+          "1_time": "1회",
+          "2_times": "2회",
+          "3_times": "3회"
+        }
+      },
+      "suction_power": {
+        "name": "흡입력",
+        "state": {
+          "quiet": "조용",
+          "standard": "일반",
+          "strong": "강력"
+        }
+      },
+      "mop_humidity": {
+        "name": "물걸레 습도",
+        "state": {
+          "slightly_dry": "약간 건조",
+          "standard": "일반",
+          "slightly_wet": "촉촉"
+        }
+      },
+      "cleaning_precision": {
+        "name": "청소 정밀도",
+        "state": {
+          "standard": "표준",
+          "meticulous": "정밀"
+        }
+      }
     },
     "sensor": {
       "battery": { "name": "배터리" },
       "movement_status": {
         "name": "이동 상태",
         "state": {
-          "charging": "충전 중", "cleaning": "청소 중", "docked": "충전대에 있음",
-          "error": "오류", "idle": "대기 중", "paused": "일시 정지",
-          "returning": "충전대로 복귀 중", "station_work": "스테이션 작업 중"
+          "charging": "충전 중",
+          "cleaning": "청소 중",
+          "docked": "충전대에 있음",
+          "error": "오류",
+          "idle": "대기 중",
+          "paused": "일시 정지",
+          "returning": "충전대로 복귀 중",
+          "station_work": "스테이션 작업 중"
         }
       },
       "cleaning_status": {
         "name": "청소 상태",
         "state": {
-          "cleaning": "청소 중", "error": "오류", "paused": "일시 정지",
-          "returning": "복귀 중", "station_work": "물걸레 세척/건조 중",
+          "cleaning": "청소 중",
+          "error": "오류",
+          "paused": "일시 정지",
+          "returning": "복귀 중",
+          "station_work": "물걸레 세척/건조 중",
           "stopped": "정지"
         }
-      }
+      },
+      "last_clean_start_time": { "name": "최근 청소 시작 시간" },
+      "last_clean_end_time": { "name": "최근 청소 종료 시간" },
+      "last_clean_area": { "name": "최근 청소 면적" },
+      "last_clean_duration": { "name": "최근 청소 소요 시간" },
+      "last_clean_rooms": { "name": "최근 청소 구역" },
+      "consumable_dust_bag": { "name": "스테이션 항균 더스트백" },
+      "consumable_insert_bin": { "name": "먼지통 내부 교체용 필터" },
+      "consumable_mop": { "name": "물걸레" },
+      "consumable_side_brush": { "name": "제로 탱글 사이드 브러시" },
+      "consumable_roller_brush": { "name": "제로 탱글 롤러 브러시" }
     }
   },
   "config": {
@@ -74,30 +141,6 @@
         "title": "상태 갱신 주기",
         "description": "Home Assistant가 나르왈의 최신 상태를 요청하는 주기를 설정합니다. 기본값과 최솟값은 1초입니다. 클라우드와 네트워크 사용량을 줄이려면 값을 늘리세요.",
         "data": { "scan_interval": "갱신 주기(초)" }
-      }
-    }
-  },
-  "services": {
-    "probe_history": {
-      "name": "청소 기록 조사",
-      "description": "로봇에 읽기 전용 기록·리포트 요청을 보내고, 대기 시간 동안 받은 모든 메시지를 해석 전 필드 그대로 돌려줍니다.",
-      "fields": {
-        "config_entry_id": {
-          "name": "설정 항목",
-          "description": "사용할 Narwal Cloud 설정입니다. 비우면 처음 로드된 설정을 씁니다."
-        },
-        "topics": {
-          "name": "요청",
-          "description": "보낼 읽기 전용 요청 토픽입니다."
-        },
-        "listen_seconds": {
-          "name": "대기 시간",
-          "description": "요청을 보낸 뒤 메시지를 모을 시간입니다."
-        },
-        "include_status": {
-          "name": "상태 방송 포함",
-          "description": "자주 오는 로봇·작업 상태 방송도 함께 돌려줍니다."
-        }
       }
     }
   }

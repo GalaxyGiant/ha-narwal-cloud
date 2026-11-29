@@ -81,6 +81,7 @@ def _easy_clean_body(
     humidity: int = 2,
     cycles: int = 1,
     room_templates: dict[int, bytes] | None = None,
+    precision: int = 1,
 ) -> bytes:
     """Build a room plan using fields verified against all five app modes."""
     if mode not in range(1, 6):
@@ -89,6 +90,8 @@ def _easy_clean_body(
         raise ValueError("Narwal suction and humidity must be between 1 and 3")
     if cycles not in range(1, 4):
         raise ValueError("Narwal cleaning cycles must be between 1 and 3")
+    if precision not in range(1, 3):
+        raise ValueError("Narwal cleaning precision must be 1 or 2")
 
     body = _protobuf_varint(1, mode) + _protobuf_varint(2, 1)
     for room_id in room_ids:
@@ -109,7 +112,7 @@ def _easy_clean_body(
             room += _protobuf_varint(2, 1) + _protobuf_message(4, settings)
         elif mode == 3:
             settings = (
-                _protobuf_varint(1, 1)
+                _protobuf_varint(1, precision)
                 + _protobuf_varint(2, cycles)
                 + _protobuf_varint(3, humidity)
             )
@@ -127,7 +130,7 @@ def _easy_clean_body(
                 _protobuf_varint(1, suction) + _protobuf_varint(2, cycles)
             )
             mop = (
-                _protobuf_varint(1, 1)
+                _protobuf_varint(1, precision)
                 + _protobuf_varint(2, cycles)
                 + _protobuf_varint(3, humidity)
             )
@@ -689,6 +692,7 @@ async def async_publish_task_command(
     suction: int = 2,
     humidity: int = 2,
     cycles: int = 1,
+    precision: int = 1,
     room_templates: dict[int, bytes] | None = None,
 ) -> None:
     """Publish one captured task command using a short-lived MQTT session."""
@@ -712,6 +716,7 @@ async def async_publish_task_command(
             humidity,
             cycles,
             room_templates,
+            precision=precision,
         )
     elif action == "force_end":
         topic_suffix = "task/force_end"

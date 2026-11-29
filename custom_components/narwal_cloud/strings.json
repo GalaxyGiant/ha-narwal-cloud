@@ -1,11 +1,58 @@
 {
   "entity": {
-    "binary_sensor": {
-      "turbo_mode": { "name": "Turbo mode" }
-    },
     "camera": {
-      "map": { "name": "Map" },
+      "last_clean_map": { "name": "Last clean map" },
+      "map": { "name": "Live map" },
       "map_data": { "name": "Map data" }
+    },
+    "select": {
+      "clean_strategy": {
+        "name": "Clean strategy",
+        "state": {
+          "freo": "Freo Mind",
+          "custom": "Custom"
+        }
+      },
+      "cleaning_mode": {
+        "name": "Cleaning mode",
+        "state": {
+          "vacuum_and_mop": "Vacuum & mop",
+          "vacuum_then_mop": "Vacuum then mop",
+          "vacuum": "Vacuum",
+          "mop": "Mop"
+        }
+      },
+      "cleaning_cycles": {
+        "name": "Cleaning cycles",
+        "state": {
+          "1_time": "1 time",
+          "2_times": "2 times",
+          "3_times": "3 times"
+        }
+      },
+      "suction_power": {
+        "name": "Suction power",
+        "state": {
+          "quiet": "Quiet",
+          "standard": "Standard",
+          "strong": "Strong"
+        }
+      },
+      "mop_humidity": {
+        "name": "Mop humidity",
+        "state": {
+          "slightly_dry": "Slightly dry",
+          "standard": "Standard",
+          "slightly_wet": "Slightly wet"
+        }
+      },
+      "cleaning_precision": {
+        "name": "Cleaning precision",
+        "state": {
+          "standard": "Standard",
+          "meticulous": "Meticulous"
+        }
+      }
     },
     "sensor": {
       "battery": { "name": "Battery" },
@@ -23,7 +70,7 @@
         }
       },
       "cleaning_status": {
-        "name": "Cleaning mode",
+        "name": "Cleaning status",
         "state": {
           "cleaning": "Cleaning",
           "error": "Error",
@@ -32,7 +79,17 @@
           "station_work": "Mop washing/drying",
           "stopped": "Stopped"
         }
-      }
+      },
+      "last_clean_start_time": { "name": "Last clean start time" },
+      "last_clean_end_time": { "name": "Last clean end time" },
+      "last_clean_area": { "name": "Last clean area" },
+      "last_clean_duration": { "name": "Last clean duration" },
+      "last_clean_rooms": { "name": "Last clean rooms" },
+      "consumable_dust_bag": { "name": "Base station dust bag" },
+      "consumable_insert_bin": { "name": "Replaceable insert bin filter" },
+      "consumable_mop": { "name": "Mop pad" },
+      "consumable_side_brush": { "name": "Zero-tangle side brush" },
+      "consumable_roller_brush": { "name": "Zero-tangle roller brush" }
     }
   },
   "config": {
@@ -47,34 +104,22 @@
       "account": {
         "title": "Sign in to Narwal Cloud",
         "description": "Use the email and password registered in the Narwal app. Credentials stay only in your Home Assistant config entry and are never written to integration logs or GitHub.",
-        "data": {
-          "email": "Narwal account email",
-          "password": "Narwal account password"
-        }
+        "data": { "email": "Narwal account email", "password": "Narwal account password" }
       },
       "token": {
         "title": "Connect with app tokens",
         "description": "Enter the access and refresh tokens extracted from the Narwal app. [How to obtain tokens]({token_guide_url})",
-        "data": {
-          "access_token": "Narwal access token",
-          "refresh_token": "Narwal refresh token"
-        }
+        "data": { "access_token": "Narwal access token", "refresh_token": "Narwal refresh token" }
       },
       "reconfigure": {
         "title": "Switch to automatic account login",
         "description": "Enter the Narwal account that owns or has been invited to this robot. This replaces manual token management.",
-        "data": {
-          "email": "Narwal account email",
-          "password": "Narwal account password"
-        }
+        "data": { "email": "Narwal account email", "password": "Narwal account password" }
       },
       "reauth_confirm": {
         "title": "Reconnect Narwal Cloud",
         "description": "The saved Narwal session could not be renewed. Enter the account credentials again.",
-        "data": {
-          "email": "Narwal account email",
-          "password": "Narwal account password"
-        }
+        "data": { "email": "Narwal account email", "password": "Narwal account password" }
       }
     },
     "error": {
@@ -95,33 +140,7 @@
       "init": {
         "title": "Polling interval",
         "description": "Choose how often Home Assistant requests the latest Narwal state. The default and minimum is 1 second. Increase it to reduce cloud and network traffic.",
-        "data": {
-          "scan_interval": "Polling interval (seconds)"
-        }
-      }
-    }
-  },
-  "services": {
-    "probe_history": {
-      "name": "Probe cleaning history",
-      "description": "Requests read-only history/report data from the robot and returns every message received during the listen window, with undecoded protobuf fields.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Config entry",
-          "description": "Narwal Cloud entry to use. Defaults to the first loaded entry."
-        },
-        "topics": {
-          "name": "Requests",
-          "description": "Read-only request topics to send."
-        },
-        "listen_seconds": {
-          "name": "Listen time",
-          "description": "How long to collect messages after sending the requests."
-        },
-        "include_status": {
-          "name": "Include status broadcasts",
-          "description": "Also return the frequent robot and working status broadcasts."
-        }
+        "data": { "scan_interval": "Polling interval (seconds)" }
       }
     }
   }

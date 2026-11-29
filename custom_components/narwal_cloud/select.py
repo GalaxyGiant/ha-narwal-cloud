@@ -1,6 +1,8 @@
-"""Cleaning option selectors for Narwal Cloud."""
+"""Streamlined cleaning option selectors for Narwal Cloud."""
 
 from __future__ import annotations
+
+from typing import Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
@@ -12,16 +14,40 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, NAME
 from .coordinator import NarwalCloudCoordinator
 
-MODE_OPTIONS = {
-    "Freo Mind": 1,
-    "Vacuum": 2,
-    "Mop": 3,
-    "Vacuum and mop": 4,
-    "Vacuum then mop": 5,
+STRATEGY_OPTIONS: dict[str, str] = {
+    "freo": "freo",
+    "custom": "custom",
 }
-SUCTION_OPTIONS = {"Quiet": 1, "Standard": 2, "Strong": 3}
-HUMIDITY_OPTIONS = {"Slightly dry": 1, "Standard": 2, "Slightly wet": 3}
-CYCLE_OPTIONS = {"1 time": 1, "2 times": 2, "3 times": 3}
+
+MODE_OPTIONS: dict[str, int] = {
+    "vacuum_and_mop": 4,
+    "vacuum_then_mop": 5,
+    "vacuum": 2,
+    "mop": 3,
+}
+
+CYCLE_OPTIONS: dict[str, int] = {
+    "1_time": 1,
+    "2_times": 2,
+    "3_times": 3,
+}
+
+SUCTION_OPTIONS: dict[str, int] = {
+    "quiet": 1,
+    "standard": 2,
+    "strong": 3,
+}
+
+HUMIDITY_OPTIONS: dict[str, int] = {
+    "slightly_dry": 1,
+    "standard": 2,
+    "slightly_wet": 3,
+}
+
+PRECISION_OPTIONS: dict[str, int] = {
+    "standard": 1,
+    "meticulous": 2,
+}
 
 
 async def async_setup_entry(
@@ -29,28 +55,34 @@ async def async_setup_entry(
     entry: ConfigEntry[NarwalCloudCoordinator],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Add cleaning option selectors."""
+    """Add streamlined cleaning option selectors."""
     coordinator = entry.runtime_data
     async_add_entities(
         [
             NarwalOptionSelect(
-                coordinator, "cleaning_mode", "Cleaning mode", MODE_OPTIONS
+                coordinator, "clean_strategy", STRATEGY_OPTIONS, "mdi:robot-vacuum"
             ),
             NarwalOptionSelect(
-                coordinator, "suction_power", "Suction power", SUCTION_OPTIONS
+                coordinator, "cleaning_mode", MODE_OPTIONS, "mdi:broom"
             ),
             NarwalOptionSelect(
-                coordinator, "mop_humidity", "Mop humidity", HUMIDITY_OPTIONS
+                coordinator, "cleaning_cycles", CYCLE_OPTIONS, "mdi:repeat"
             ),
             NarwalOptionSelect(
-                coordinator, "cleaning_cycles", "Cleaning cycles", CYCLE_OPTIONS
+                coordinator, "suction_power", SUCTION_OPTIONS, "mdi:fan"
+            ),
+            NarwalOptionSelect(
+                coordinator, "mop_humidity", HUMIDITY_OPTIONS, "mdi:water-percent"
+            ),
+            NarwalOptionSelect(
+                coordinator, "cleaning_precision", PRECISION_OPTIONS, "mdi:crosshairs-gps"
             ),
         ]
     )
 
 
 class NarwalOptionSelect(CoordinatorEntity[NarwalCloudCoordinator], SelectEntity):
-    """A locally stored option used when the next task starts."""
+    """A locally stored option used when the next cleaning task starts."""
 
     _attr_has_entity_name = True
 
@@ -58,13 +90,14 @@ class NarwalOptionSelect(CoordinatorEntity[NarwalCloudCoordinator], SelectEntity
         self,
         coordinator: NarwalCloudCoordinator,
         key: str,
-        name: str,
-        options: dict[str, int],
+        options: dict[str, Any],
+        icon: str,
     ) -> None:
         super().__init__(coordinator)
         self._key = key
         self._mapping = options
-        self._attr_name = name
+        self._attr_translation_key = key
+        self._attr_icon = icon
         self._attr_options = list(options)
         self._attr_unique_id = f"{coordinator.device_id}_{key}"
 
@@ -79,8 +112,7 @@ class NarwalOptionSelect(CoordinatorEntity[NarwalCloudCoordinator], SelectEntity
     def current_option(self) -> str | None:
         value = getattr(self.coordinator, self._key)
         return next(
-            (name for name, option_value in self._mapping.items()
-             if option_value == value),
+            (name for name, option_value in self._mapping.items() if option_value == value),
             None,
         )
 
@@ -88,4 +120,3 @@ class NarwalOptionSelect(CoordinatorEntity[NarwalCloudCoordinator], SelectEntity
         setattr(self.coordinator, self._key, self._mapping[option])
         self.async_write_ha_state()
         self.coordinator.async_update_listeners()
-
