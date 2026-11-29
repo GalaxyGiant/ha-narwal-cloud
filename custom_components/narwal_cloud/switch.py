@@ -30,6 +30,7 @@ async def async_setup_entry(
         for room in coordinator.map_data.rooms:
             if room.room_id not in added_room_ids:
                 added_room_ids.add(room.room_id)
+                coordinator.selected_rooms.add(room.room_id)
                 new_entities.append(NarwalRoomSwitch(coordinator, room.room_id, room.name))
         if new_entities:
             async_add_entities(new_entities)

@@ -36,7 +36,6 @@ PLATFORMS: list[Platform] = [
     Platform.VACUUM,
     Platform.SELECT,
     Platform.SWITCH,
-    Platform.BUTTON,
     Platform.CAMERA,
     Platform.SENSOR,
 ]

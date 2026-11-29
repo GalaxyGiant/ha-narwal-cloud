@@ -14,20 +14,20 @@ import zlib
 from .protocol import NarwalMap, NarwalPose, NarwalRoom, read_varint
 
 ROOM_COLORS = (
-    (96, 155, 245),
-    (88, 198, 168),
-    (242, 158, 174),
-    (246, 188, 128),
-    (174, 142, 224),
-    (104, 192, 228),
-    (238, 210, 102),
-    (204, 152, 138),
+    (194, 228, 255),  # pastel sky blue
+    (184, 234, 226),  # pastel mint
+    (200, 206, 252),  # pastel lavender
+    (196, 218, 254),  # pastel periwinkle
+    (206, 240, 194),  # pastel lime green
+    (192, 232, 248),  # pastel aqua
+    (216, 204, 252),  # pastel lilac
+    (246, 218, 202),  # pastel peach
 )
 
 ROOM_TYPE_NAMES_KO = {
     0: "방",
     1: "주 침실",
-    2: "침실",
+    2: "작은 침실",
     3: "거실",
     4: "주방",
     5: "서재",
@@ -157,23 +157,16 @@ def narwal_map_from_detail(detail: dict[str, Any]) -> NarwalMap:
 def _load_font(size: int, bold: bool = False):
     from PIL import ImageFont
 
-    candidates = (
-        [
-            "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-            "C:/Windows/Fonts/malgunbd.ttf",
-            "C:/Windows/Fonts/malgun.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        ]
-        if bold
-        else [
-            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-            "C:/Windows/Fonts/malgun.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        ]
-    )
+    bundled_font = Path(__file__).resolve().parent / "fonts" / "NanumGothic-Bold.ttf"
+    candidates = [
+        str(bundled_font),
+        "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "C:/Windows/Fonts/malgunbd.ttf",
+        "C:/Windows/Fonts/malgun.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
     for font_path in candidates:
         if Path(font_path).is_file():
             try:
@@ -187,8 +180,53 @@ def _load_font(size: int, bold: bool = False):
 
 
 def _mute_color(rgb: tuple[int, int, int], factor: float = 0.42) -> tuple[int, int, int]:
-    bg = (36, 40, 48)
+    bg = (238, 241, 247)
     return tuple(round(bg[i] + (rgb[i] - bg[i]) * factor) for i in range(3))
+
+
+def _draw_room_icon(
+    draw,
+    cx: float,
+    cy: float,
+    room_type: int,
+    color: tuple[int, int, int],
+    size: int = 12,
+) -> None:
+    """Draw a minimal Narwal-style vector icon to the left of a room label."""
+    r = size / 2
+    x0, y0, x1, y1 = cx - r, cy - r, cx + r, cy + r
+    if room_type in (1, 2, 12):
+        # Bed icon
+        draw.rectangle((x0, cy - 1, x1, y1 - 1), fill=color)
+        draw.rectangle((x0, y0 + 1, x0 + 2, y1 + 1), fill=color)
+        draw.rectangle((x1 - 2, cy, x1, y1 + 1), fill=color)
+        draw.ellipse((x0 + 3, y0 + 2, x0 + 7, cy - 1), fill=color)
+    elif room_type == 3:
+        # Sofa icon (living room)
+        draw.rounded_rectangle((x0 + 1, y0 + 2, x1 - 1, cy + 2), radius=2, fill=color)
+        draw.rectangle((x0, cy - 1, x0 + 2, y1 - 1), fill=color)
+        draw.rectangle((x1 - 2, cy - 1, x1, y1 - 1), fill=color)
+        draw.rectangle((x0 + 1, cy + 1, x1 - 1, y1 - 1), fill=color)
+    elif room_type == 4:
+        # Pot icon (kitchen)
+        draw.rounded_rectangle((x0 + 1, cy - 2, x1 - 1, y1), radius=2, fill=color)
+        draw.line((x0 - 1, cy - 2, x1 + 1, cy - 2), fill=color, width=2)
+        draw.rectangle((cx - 2, y0 + 1, cx + 2, cy - 3), fill=color)
+    elif room_type == 13:
+        # Gamepad icon (playroom)
+        draw.rounded_rectangle((x0, y0 + 2, x1, y1 - 1), radius=3, fill=color)
+        draw.line((x0 + 2, cy, x0 + 5, cy), fill=(246, 247, 250), width=1)
+        draw.line((x0 + 3.5, cy - 1.5, x0 + 3.5, cy + 1.5), fill=(246, 247, 250), width=1)
+        draw.point((x1 - 3, cy - 1), fill=(246, 247, 250))
+        draw.point((x1 - 2, cy + 1), fill=(246, 247, 250))
+    elif room_type in (8, 10):
+        # Corridor / hallway door arch
+        draw.rounded_rectangle((x0 + 2, y0 + 1, x1 - 2, y1), radius=2, outline=color, width=2)
+        draw.ellipse((cx + 1, cy, cx + 3, cy + 2), fill=color)
+    else:
+        # Wardrobe / room door icon (powder room, study, etc.)
+        draw.rounded_rectangle((x0 + 1, y0 + 1, x1 - 1, y1), radius=1, fill=color)
+        draw.line((cx, y0 + 1, cx, y1), fill=(246, 247, 250), width=1)
 
 
 def render_clean_report_map(
@@ -198,12 +236,12 @@ def render_clean_report_map(
     live_pose: NarwalPose | None = None,
     scale: int = 4,
 ) -> bytes:
-    """Render a clean-record/detail floorplan as a pure PNG (no text banner).
+    """Render a clean-record/detail floorplan as a pastel Narwal-style PNG.
 
     When ``show_trajectory`` is True, highlights cleaned rooms and draws the
     robot's cleaning path (for the Last Clean Map camera / push notifications).
-    When False, renders all rooms brightly with the station and live robot
-    marker (for the Live Map camera).
+    When False, renders all rooms in pastel tones with the station and live
+    robot marker (for the Live Map camera).
     """
     from PIL import Image, ImageDraw
 
@@ -228,10 +266,16 @@ def render_clean_report_map(
         if show_trajectory
         else set()
     )
-    room_names = resolve_room_names(detail.get("room_infos") or [])
+    room_infos = detail.get("room_infos") or []
+    room_names = resolve_room_names(room_infos)
+    room_types = {
+        int(info["room_id"]): int(info.get("type", 0))
+        for info in room_infos
+        if info.get("room_id")
+    }
 
-    bg_color = (24, 27, 34)
-    wall_color = (212, 216, 224)
+    bg_color = (246, 247, 250)
+    wall_color = (52, 65, 92)
     raw_img = Image.new("RGB", (width, height), bg_color)
     px = raw_img.load()
     room_sums: dict[int, list[int]] = {}
@@ -256,17 +300,17 @@ def render_clean_report_map(
         room_id = (val >> 8) & 0xFF
         pixel_type = val & 0xFF
         if room_id == 0:
-            px[gx, iy] = (68, 74, 86)
+            px[gx, iy] = (218, 224, 236)
             continue
 
         base = ROOM_COLORS[(room_id - 1) % len(ROOM_COLORS)]
         color = (
             base
             if (not cleaned_rooms or room_id in cleaned_rooms)
-            else _mute_color(base, 0.42)
+            else _mute_color(base, 0.35)
         )
         if pixel_type & 0x10:
-            color = tuple(max(c - 42, 0) for c in color)
+            color = tuple(max(c - 18, 0) for c in color)
         else:
             st = room_sums.setdefault(room_id, [0, 0, 0])
             st[0] += gx
@@ -277,7 +321,7 @@ def render_clean_report_map(
     if min_x > max_x or min_y > max_y:
         return b""
 
-    pad = 12
+    pad = 14
     crop_x0 = max(0, min_x - pad)
     crop_y0 = max(0, min_y - pad)
     crop_x1 = min(width, max_x + pad + 1)
@@ -300,77 +344,93 @@ def render_clean_report_map(
         poly = carpet.get("polygon") or []
         if len(poly) >= 3:
             pts = [world_to_px(p["x"], p["y"]) for p in poly]
-            odraw.polygon(pts, fill=(255, 255, 255, 42), outline=(235, 238, 245, 130))
+            odraw.polygon(pts, fill=(130, 148, 218, 45), outline=(120, 140, 210, 150))
 
     for forb in detail.get("forbiddens") or []:
         poly = forb.get("polygon") or []
         if len(poly) >= 3:
             pts = [world_to_px(p["x"], p["y"]) for p in poly]
-            odraw.polygon(pts, fill=(235, 78, 78, 45), outline=(245, 96, 96, 175))
+            odraw.polygon(pts, fill=(239, 68, 68, 36), outline=(239, 68, 68, 195))
 
     if show_trajectory:
         traj_points = decode_trajectory(detail.get("robot_trajectory") or "")
         if len(traj_points) >= 2:
             pts = [world_to_px(x, y) for x, y in traj_points]
-            odraw.line(pts, fill=(255, 255, 255, 95), width=max(4, scale + 1), joint="curve")
-            odraw.line(pts, fill=(255, 255, 255, 240), width=max(2, scale // 2), joint="curve")
+            odraw.line(pts, fill=(255, 255, 255, 215), width=max(5, scale + 2), joint="curve")
+            odraw.line(pts, fill=(59, 130, 246, 240), width=max(2, scale // 2 + 1), joint="curve")
 
     station = (detail.get("station") or {}).get("location")
     if isinstance(station, dict) and "x" in station and "y" in station:
         sx, sy = world_to_px(station["x"], station["y"])
-        r = max(8, scale * 2 + 2)
-        odraw.ellipse(
+        r = max(9, scale * 2 + 2)
+        odraw.rounded_rectangle(
             (sx - r, sy - r, sx + r, sy + r),
-            fill=(44, 128, 255, 245),
-            outline=(255, 255, 255, 255),
+            radius=max(4, r // 2),
+            fill=(255, 255, 255, 245),
+            outline=(99, 126, 232, 255),
             width=2,
         )
-        font_s = _load_font(max(10, r), bold=True)
-        odraw.text((sx, sy), "S", fill=(255, 255, 255, 255), font=font_s, anchor="mm")
+        odraw.ellipse(
+            (sx - r * 0.45, sy - r * 0.45, sx + r * 0.45, sy + r * 0.45),
+            fill=(99, 126, 232, 255),
+        )
 
     if not show_trajectory and live_pose is not None:
         rx, ry = world_to_px(live_pose.x, live_pose.y)
-        rr = max(9, scale * 2 + 3)
+        rr = max(9, scale * 2 + 2)
         odraw.ellipse(
             (rx - rr, ry - rr, rx + rr, ry + rr),
-            fill=(34, 197, 94, 245),
-            outline=(255, 255, 255, 255),
+            fill=(255, 255, 255, 250),
+            outline=(59, 130, 246, 255),
             width=3,
         )
         odraw.line(
             (
                 rx,
                 ry,
-                rx + math.cos(live_pose.angle) * rr,
-                ry - math.sin(live_pose.angle) * rr,
+                rx + math.cos(live_pose.angle) * (rr - 2),
+                ry - math.sin(live_pose.angle) * (rr - 2),
             ),
-            fill=(255, 255, 255, 255),
+            fill=(59, 130, 246, 255),
             width=3,
         )
 
     composed = Image.alpha_composite(scaled, overlay).convert("RGB")
     draw = ImageDraw.Draw(composed)
     label_font = _load_font(max(13, scale * 3 + 2), bold=True)
+    icon_size = max(12, scale * 3)
     for rid, name in room_names.items():
         st = room_sums.get(rid)
         if not st or st[2] < 15:
             continue
         cx = (st[0] / st[2] - crop_x0 + 0.5) * scale
         cy = (st[1] / st[2] - crop_y0 + 0.5) * scale
-        text_color = (
-            (255, 255, 255)
-            if (not cleaned_rooms or rid in cleaned_rooms)
-            else (200, 206, 218)
+        is_highlighted = not cleaned_rooms or rid in cleaned_rooms
+        text_color = (38, 49, 69) if is_highlighted else (112, 122, 140)
+        icon_color = (52, 68, 96) if is_highlighted else (130, 140, 156)
+        bbox = draw.textbbox((0, 0), name, font=label_font)
+        text_w = bbox[2] - bbox[0]
+        gap = 5
+        total_w = icon_size + gap + text_w
+        icon_cx = cx - total_w / 2 + icon_size / 2
+        text_cx = icon_cx + icon_size / 2 + gap + text_w / 2
+        _draw_room_icon(
+            draw,
+            icon_cx,
+            cy,
+            room_types.get(rid, 0),
+            icon_color,
+            size=icon_size,
         )
         try:
             draw.text(
-                (cx, cy),
+                (text_cx, cy),
                 name,
                 font=label_font,
                 anchor="mm",
                 fill=text_color,
                 stroke_width=2,
-                stroke_fill=(20, 23, 30),
+                stroke_fill=(246, 247, 250),
             )
         except UnicodeEncodeError:
             pass
