@@ -11,7 +11,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_IDLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -21,7 +20,6 @@ from .map_renderer import (
     map_attributes,
     render_clean_report_map,
     render_map,
-    render_map_data,
 )
 
 
@@ -30,13 +28,12 @@ async def async_setup_entry(
     entry: ConfigEntry[NarwalCloudCoordinator],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Register live map, last-clean report map, and Valetudo map-data cameras."""
+    """Register last-clean report map and live map cameras."""
     coordinator = entry.runtime_data
     async_add_entities(
         [
             NarwalLastCleanMapCamera(coordinator),
             NarwalLiveMapCamera(coordinator),
-            NarwalLiveMapCamera(coordinator, map_data_json=True),
         ]
     )
 
@@ -96,23 +93,14 @@ class NarwalLiveMapCamera(CoordinatorEntity[NarwalCloudCoordinator], Camera):
     """Live map camera for HA map cards (uses MQTT pose + HTTP floorplan fallback)."""
 
     _attr_has_entity_name = True
+    _attr_translation_key = "map"
     _attr_content_type = "image/png"
     _attr_is_streaming = True
 
-    def __init__(
-        self,
-        coordinator: NarwalCloudCoordinator,
-        map_data_json: bool = False,
-    ) -> None:
+    def __init__(self, coordinator: NarwalCloudCoordinator) -> None:
         CoordinatorEntity.__init__(self, coordinator)
         Camera.__init__(self)
-        self._map_data_json = map_data_json
-        key = "map_data" if map_data_json else "map"
-        self._attr_unique_id = f"{coordinator.device_id}_{key}"
-        self._attr_translation_key = key
-        if map_data_json:
-            self._attr_entity_category = EntityCategory.CONFIG
-            self._attr_entity_registry_enabled_default = False
+        self._attr_unique_id = f"{coordinator.device_id}_map"
         self._cached_key: tuple | None = None
         self._cached_image: bytes | None = None
         self._last_map_request = 0.0
@@ -149,11 +137,7 @@ class NarwalLiveMapCamera(CoordinatorEntity[NarwalCloudCoordinator], Camera):
             detail.get("record_id") if isinstance(detail, dict) else None,
         )
         if cache_key != self._cached_key or self._cached_image is None:
-            if self._map_data_json:
-                self._cached_image = await self.hass.async_add_executor_job(
-                    render_map_data, map_data
-                )
-            elif isinstance(detail, dict) and detail.get("map_data"):
+            if isinstance(detail, dict) and detail.get("map_data"):
                 self._cached_image = await self.hass.async_add_executor_job(
                     lambda: render_clean_report_map(
                         detail, show_trajectory=False, live_pose=pose
@@ -179,6 +163,4 @@ class NarwalLiveMapCamera(CoordinatorEntity[NarwalCloudCoordinator], Camera):
     @property
     def extra_state_attributes(self) -> dict | None:
         """Return map-card attributes on the rendered live map camera."""
-        if self._map_data_json:
-            return None
         return map_attributes(self.coordinator.map_data)

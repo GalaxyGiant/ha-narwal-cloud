@@ -2,8 +2,7 @@
   "entity": {
     "camera": {
       "last_clean_map": { "name": "최근 청소 지도" },
-      "map": { "name": "실시간 지도" },
-      "map_data": { "name": "지도 데이터" }
+      "map": { "name": "실시간 지도" }
     },
     "select": {
       "clean_strategy": {

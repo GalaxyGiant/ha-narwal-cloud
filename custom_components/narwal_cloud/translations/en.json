@@ -2,8 +2,7 @@
   "entity": {
     "camera": {
       "last_clean_map": { "name": "Last clean map" },
-      "map": { "name": "Live map" },
-      "map_data": { "name": "Map data" }
+      "map": { "name": "Live map" }
     },
     "select": {
       "clean_strategy": {

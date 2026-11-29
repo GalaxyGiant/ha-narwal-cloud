@@ -1,25 +1,41 @@
 # Home Assistant용 Narwal Cloud
 
-한국/글로벌 Narwal Cloud를 사용하는 비공식 Home Assistant 통합입니다. Narwal Freo
-YJCC012에서 개발하고 검증했습니다.
+한국/글로벌 Narwal Cloud를 사용하는 비공식 Home Assistant 통합입니다.
+이 프로젝트는 **Narwal Freo Z10 Ultra**에서 테스트 및 검증되었습니다.
 
 ## 주요 기능
 
-- 나르왈 계정 로그인과 액세스/갱신 토큰 자동 교체
-- 기존 사용자를 위한 앱 토큰 직접 입력 방식
-- 배터리, 이동 상태, 청소 상태, 터보 모드
-- 시작, 일시 정지, 재개, 중지, 충전대로 복귀
-- 실시간 지도 데이터, 현재 위치, 방 목록, 구역별 청소
-- Freo Mind, 진공, 물걸레, 진공+물걸레, 진공 후 물걸레 모드
-- 흡입력, 물걸레 습도, 청소 횟수 설정
-- 물걸레 세척/건조 시작과 종료
-- 필터, 물걸레, 사이드 브러시, 스펀지, 메인 브러시 소모품 시간
-- 기본 1초 상태 갱신과 1~300초 사용자 지정 폴링 주기
+- **로그인 및 세션 관리**
+  - 나르왈 계정 로그인과 액세스/갱신 토큰 자동 교체
+  - 기존 사용자를 위한 앱 토큰 직접 입력 방식 지원
+- **로봇 제어 (`vacuum`)**
+  - 시작, 일시 정지, 재개, 중지, 충전대로 복귀
+  - 배터리, 이동 상태, 청소 상태 센서
+- **청소 방식 및 모드 설정 (`select`)**
+  - 청소 방식: **Freo 모드** / **사용자 정의**
+  - 청소 모드: **진공&물걸레**, **진공 후 물걸레**, **진공 청소**, **물걸레 청소**
+  - 사용자 정의 세부 옵션: **청소 횟수**(1~3회), **흡입력**(조용/일반/강력), **물걸레 습도**(약간 건조/일반/촉촉), **청소 정밀도**(표준/정밀)
+- **방별 청소 구역 선택 (`switch`)**
+  - 방마다 청소 포함 여부를 ON/OFF 스위치로 개별 제어 (기본값 `ON`)
+  - 청소 시작 시 켜진 방 스위치들만 청소 (모두 꺼진 경우 전체 청소)
+- **부품 및 소모품 센서 5종 (`sensor`)**
+  - 스테이션 항균 더스트백 (남은 일수 및 상태 속성)
+  - 먼지통 내부 교체용 필터 (남은 시간)
+  - 물걸레 (남은 시간)
+  - 제로 탱글 사이드 브러시 (남은 시간)
+  - 제로 탱글 롤러 브러시 (남은 시간)
+- **최근 청소 기록 센서 & 지도 카메라 (`sensor`, `camera`)**
+  - 최근 청소 **시작 시간**, **종료 시간**, **면적(m²)**, **소요 시간**, **청소 구역** 센서 (푸시 알림 자동화에 활용 가능)
+  - **최근 청소 지도 카메라**: 나르왈 앱 스타일의 파스텔 톤 지도 위에 청소한 방 강조, 로봇 이동 경로, 카펫·금지구역·스테이션·방 아이콘 및 한글 방 이름을 렌더링 (푸시 알림 이미지 첨부용)
+  - **실시간 지도 카메라**: HTTP 평면도 폴백과 MQTT 실시간 위치를 결합해 대기 중에도 항상 표시되는 파스텔 톤 실시간 맵 카메라
+  - 컴포넌트 내부에 오픈소스 한글 폰트(`NanumGothic-Bold.ttf`)를 포함해 Home Assistant Linux/Docker 환경에서도 한글 방 이름이 깨지지 않음
+- **갱신 주기 설정**
+  - 기본 1초 상태 갱신과 1~300초 사용자 지정 폴링 주기 (소모품·청소 기록은 5분 주기 및 청소 완료 시 자동 갱신)
 
 ## HACS 설치
 
 1. HACS 우측 상단 메뉴에서 **사용자 지정 저장소**를 선택합니다.
-2. `https://github.com/mk0000001/ha-narwal-cloud`를 **Integration** 유형으로 추가합니다.
+2. `https://github.com/GalaxyGiant/ha-narwal-cloud`를 **Integration** 유형으로 추가합니다.
 3. **Narwal Cloud**를 설치하고 Home Assistant를 다시 시작합니다.
 4. **설정 → 기기 및 서비스 → 통합 구성 요소 추가**에서
    **Narwal Cloud (unofficial)**를 선택합니다.
@@ -44,46 +60,6 @@ GitHub, 진단 정보 및 로그에는 기록하지 않습니다. Home Assistant
 
 이 프로젝트는 Narwal과 관계없는 비공식 통합입니다. 비공개 클라우드 프로토콜은
 예고 없이 변경될 수 있습니다.
-
----
-
-# Narwal Cloud for Home Assistant
-
-An unofficial Home Assistant integration for the Korean/global Narwal Cloud,
-developed and verified with the Narwal Freo YJCC012.
-
-## Features
-
-- Narwal account login with automatic access/refresh-token rotation
-- Manual app-token fallback for existing users
-- Battery, movement, cleaning, and turbo state
-- Start, pause, resume, stop, and return-to-dock
-- Live map data, robot position, rooms, and segment cleaning
-- Freo Mind, vacuum, mop, vacuum-and-mop, and vacuum-then-mop modes
-- Suction, mop humidity, and cleaning-cycle controls
-- Mop washing/drying start and finish controls
-- Consumable remaining-time sensors
-- One-second default polling, configurable from 1 to 300 seconds
-
-## Installation
-
-Add `https://github.com/mk0000001/ha-narwal-cloud` to HACS as a custom
-**Integration**, install **Narwal Cloud**, restart Home Assistant, and add
-**Narwal Cloud (unofficial)** from **Settings → Devices & services**. Account
-login is recommended. Existing token-based entries can use **Reconfigure** to
-switch to automatic account login.
-
-Use **Configure** on the integration entry to change the polling interval from
-1 to 300 seconds. The default is 1 second.
-
-Credentials remain in the local Home Assistant config entry and are never
-written to this repository, diagnostics, or integration logs. Anyone with
-access to the HA host or backups may be able to read locally stored secrets, so
-protect both. When another account needs the robot, invite it from the primary
-Narwal account instead of resetting, transferring, or unbinding the robot.
-
-This project is not affiliated with Narwal. The cloud protocol is undocumented
-and may change.
 
 ## License
 
