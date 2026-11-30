@@ -84,6 +84,8 @@
       "last_clean_area": { "name": "최근 청소 면적" },
       "last_clean_duration": { "name": "최근 청소 소요 시간" },
       "last_clean_rooms": { "name": "최근 청소 구역" },
+      "last_clean_result": { "name": "최근 청소 결과" },
+      "last_clean_detail": { "name": "최근 청소 상세 내용" },
       "consumable_dust_bag": { "name": "스테이션 항균 더스트백" },
       "consumable_insert_bin": { "name": "먼지통 내부 교체용 필터" },
       "consumable_mop": { "name": "물걸레" },

@@ -65,14 +65,66 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.active_fault_message: str | None = None
         self._was_active: bool = False
 
-        # Streamlined cleaning controls
+        # Streamlined cleaning controls (auto-synced from latest record until user overrides)
         self.clean_strategy: str = "freo"  # "freo" | "custom"
         self.cleaning_mode: int = 4        # 4=진공&물걸레, 5=진공 후 물걸레, 2=진공, 3=물걸레
         self.cleaning_cycles: int = 1      # 1..3
         self.suction_power: int = 2        # 1..3
         self.mop_humidity: int = 2         # 1..3
         self.cleaning_precision: int = 1   # 1=표준, 2=정밀
+        self._user_overridden_options: set[str] = set()
+        self._options_synced_record_id: Any = None
         self.selected_rooms: set[int] = set()
+
+    def set_user_option(self, key: str, value: Any) -> None:
+        """Store a user-selected cleaning option so polling does not overwrite it."""
+        setattr(self, key, value)
+        self._user_overridden_options.add(key)
+
+    def _sync_options_from_record(self, record: dict[str, Any]) -> None:
+        """Initialize cleaning options from the most recent record's clean_task."""
+        record_id = record.get("record_id")
+        if record_id and record_id == self._options_synced_record_id:
+            return
+        clean_task = record.get("clean_task")
+        if not isinstance(clean_task, dict):
+            return
+        items = clean_task.get("items")
+        if not isinstance(items, list) or not items:
+            return
+        param = items[0].get("param") if isinstance(items[0], dict) else None
+        if not isinstance(param, dict):
+            return
+
+        option = clean_task.get("option") if isinstance(clean_task.get("option"), dict) else {}
+        is_smart = bool(param.get("enable_smart_mode") or option.get("enable_smart_mode"))
+        mode = param.get("mode")
+
+        if "clean_strategy" not in self._user_overridden_options:
+            self.clean_strategy = "freo" if (is_smart or mode == 1) else "custom"
+        if "cleaning_mode" not in self._user_overridden_options and mode in (2, 3, 4, 5):
+            self.cleaning_mode = int(mode)
+        if "suction_power" not in self._user_overridden_options:
+            fan = param.get("fan_level")
+            if isinstance(fan, int) and 1 <= fan <= 3:
+                self.suction_power = fan
+        if "mop_humidity" not in self._user_overridden_options:
+            hum = param.get("mop_humidity")
+            if isinstance(hum, int) and 1 <= hum <= 3:
+                self.mop_humidity = hum
+        if "cleaning_cycles" not in self._user_overridden_options:
+            cycles = max(
+                int(param.get("sweep_time") or 0),
+                int(param.get("mop_time") or 0),
+                int(param.get("sweep_mop_sync_time") or 0),
+            )
+            if 1 <= cycles <= 3:
+                self.cleaning_cycles = cycles
+        if "cleaning_precision" not in self._user_overridden_options:
+            overlap = param.get("overlap_level")
+            if isinstance(overlap, int) and 1 <= overlap <= 2:
+                self.cleaning_precision = overlap
+        self._options_synced_record_id = record_id
 
     @property
     def effective_cleaning_mode(self) -> int:
@@ -211,6 +263,7 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not latest:
                 return
             self.latest_record = latest
+            self._sync_options_from_record(latest)
             record_id = latest.get("record_id")
             if not record_id:
                 return

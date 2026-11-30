@@ -110,7 +110,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
         self, fan_speed: str, **kwargs: Any
     ) -> None:
         """Set suction power for the next cleaning task."""
-        self.coordinator.suction_power = SUCTION_OPTIONS[fan_speed]
+        self.coordinator.set_user_option("suction_power", SUCTION_OPTIONS[fan_speed])
         self.async_write_ha_state()
         self.coordinator.async_update_listeners()
 

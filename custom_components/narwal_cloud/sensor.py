@@ -20,6 +20,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, NAME
 from .coordinator import NarwalCloudCoordinator
+from .error_codes import resolve_fault
 from .map_renderer import resolve_room_names
 
 # Only expose the 5 consumables shown in the Narwal app's Parts & Consumables tab.
@@ -49,6 +50,8 @@ async def async_setup_entry(
             NarwalLastCleanAreaSensor(coordinator),
             NarwalLastCleanDurationSensor(coordinator),
             NarwalLastCleanRoomsSensor(coordinator),
+            NarwalLastCleanResultSensor(coordinator),
+            NarwalLastCleanDetailSensor(coordinator),
         ]
     )
     current_types: set[int] = set()
@@ -333,6 +336,134 @@ class NarwalLastCleanRoomsSensor(_NarwalBaseSensor):
         return {
             "room_ids": report.get("clean_order") or [],
             "percent": report.get("percent"),
+            "record_id": report.get("record_id"),
+        }
+
+
+_MODE_NAME_BY_PARAM_MODE: dict[int, str] = {
+    1: "Freo 모드",
+    2: "진공 청소",
+    3: "물걸레 청소",
+    4: "진공&물걸레 청소",
+    5: "진공 후 물걸레 청소",
+}
+
+_MODE_NAME_BY_TASK_TYPE: dict[int, str] = {
+    1: "진공 청소",
+    2: "물걸레 청소",
+    3: "진공&물걸레 청소",
+    4: "진공 후 물걸레 청소",
+}
+
+
+def _report_mode_label(report: dict[str, Any]) -> str:
+    clean_task = report.get("clean_task")
+    if isinstance(clean_task, dict):
+        items = clean_task.get("items")
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            param = items[0].get("param")
+            if isinstance(param, dict):
+                if param.get("enable_smart_mode"):
+                    return "Freo 모드 청소"
+                mode = param.get("mode")
+                if isinstance(mode, int) and mode in _MODE_NAME_BY_PARAM_MODE:
+                    return _MODE_NAME_BY_PARAM_MODE[mode]
+    task_type = report.get("task_type")
+    if isinstance(task_type, int) and task_type in _MODE_NAME_BY_TASK_TYPE:
+        return _MODE_NAME_BY_TASK_TYPE[task_type]
+    return "청소"
+
+
+def _report_result_title(report: dict[str, Any]) -> str:
+    mode_label = _report_mode_label(report)
+    task_res = report.get("task_res")
+    if task_res is None:
+        task_res = report.get("record_status")
+    if task_res == 1:
+        return f"{mode_label} 완료"
+    return f"{mode_label} 중단"
+
+
+def _report_detail_message(report: dict[str, Any]) -> str:
+    task_res = report.get("task_res")
+    if task_res is None:
+        task_res = report.get("record_status")
+    raw_err = report.get("error_code")
+    app_code, _raw_hex, fault_msg = resolve_fault(raw_err)
+    code_prefix = f"({app_code})" if app_code else ""
+
+    if task_res == 1:
+        return "청소가 정상적으로 완료되었습니다."
+    if task_res == 6:
+        return (
+            f"{code_prefix}로봇청소기가 너무 오랫동안 일시 중지되었습니다. "
+            "작업이 자동으로 종료되었습니다."
+        )
+    if fault_msg:
+        return f"{code_prefix}{fault_msg}"
+    if task_res in (2, 3, 4, 5):
+        return "사용자에 의해 청소가 중단되었습니다."
+    return "청소가 중단되었습니다."
+
+
+class NarwalLastCleanResultSensor(_NarwalBaseSensor):
+    """Summary title of the most recent cleaning report (e.g. '진공 후 물걸레 청소 중단')."""
+
+    _attr_translation_key = "last_clean_result"
+    _attr_icon = "mdi:clipboard-check-outline"
+
+    def __init__(self, coordinator: NarwalCloudCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_id}_last_clean_result"
+
+    @property
+    def native_value(self) -> str | None:
+        report = _latest_report(self.coordinator)
+        if not report:
+            return None
+        return _report_result_title(report)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        report = _latest_report(self.coordinator)
+        if not report:
+            return {}
+        return {
+            "task_res": report.get("task_res") or report.get("record_status"),
+            "task_type": report.get("task_type"),
+            "percent": report.get("percent"),
+            "record_id": report.get("record_id"),
+        }
+
+
+class NarwalLastCleanDetailSensor(_NarwalBaseSensor):
+    """Detailed result or error message of the most recent cleaning report."""
+
+    _attr_translation_key = "last_clean_detail"
+    _attr_icon = "mdi:message-alert-outline"
+
+    def __init__(self, coordinator: NarwalCloudCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_id}_last_clean_detail"
+
+    @property
+    def native_value(self) -> str | None:
+        report = _latest_report(self.coordinator)
+        if not report:
+            return None
+        return _report_detail_message(report)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        report = _latest_report(self.coordinator)
+        if not report:
+            return {}
+        app_code, raw_hex, fault_msg = resolve_fault(report.get("error_code"))
+        return {
+            "error_code": app_code,
+            "error_raw_code": raw_hex,
+            "fault_message": fault_msg,
+            "task_res": report.get("task_res") or report.get("record_status"),
             "record_id": report.get("record_id"),
         }
 

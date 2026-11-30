@@ -84,6 +84,8 @@
       "last_clean_area": { "name": "Last clean area" },
       "last_clean_duration": { "name": "Last clean duration" },
       "last_clean_rooms": { "name": "Last clean rooms" },
+      "last_clean_result": { "name": "Last clean result" },
+      "last_clean_detail": { "name": "Last clean detail" },
       "consumable_dust_bag": { "name": "Base station dust bag" },
       "consumable_insert_bin": { "name": "Replaceable insert bin filter" },
       "consumable_mop": { "name": "Mop pad" },
