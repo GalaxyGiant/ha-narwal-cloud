@@ -326,31 +326,47 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self._map_updated_at
 
     def _apply_fault_state(self, status: dict[str, Any]) -> dict[str, Any]:
-        """Keep unresolved faults active until the robot docks or resumes work.
+        """Track live faults without leaking past cleaning-record errors into docked state.
 
-        Narwal's cloud work-status clears ``fault`` to False and flips ``free``
-        to True once a faulted task times out, even though the robot is still
-        stuck outside the dock with an unresolved error (saved in latest_record).
+        On Z10 Ultra, ``work-status/get`` may keep ``in_station=False`` while
+        charging at the dock, while ``subtitle_info.status == "6"`` indicates
+        the robot is docked/standby at the station and ``working_progress``
+        resets to 0.
         """
         raw_fault = bool(status.get("fault"))
         raw_code = status.get("fault_code")
         raw_content = status.get("fault_content")
-        in_station = bool(status.get("in_station"))
+        subtitle = status.get("subtitle_info")
+        subtitle_status = (
+            str(subtitle.get("status")) if isinstance(subtitle, dict) else ""
+        )
+        in_station = bool(status.get("in_station")) or subtitle_status == "6"
         is_free = bool(status.get("free"))
+
+        work_info = (
+            (status.get("extend_data") or {}).get("work_status")
+            if isinstance(status.get("extend_data"), dict)
+            else None
+        )
+        working_progress = (
+            int(work_info.get("working_progress") or 0)
+            if isinstance(work_info, dict)
+            else 0
+        )
 
         if raw_fault or (raw_code not in (None, 0, "0", "")):
             app_code, raw_hex, msg = resolve_fault(raw_code, raw_content)
             self.active_fault_code = app_code
             self.active_fault_raw_code = raw_hex
             self.active_fault_message = msg
-        elif in_station or not is_free:
-            # Robot returned to dock or resumed/started a task -> fault resolved.
+        elif in_station or not is_free or working_progress == 0:
+            # Docked/charging, resumed work, or cleared work_status -> normal state.
             self.active_fault_code = None
             self.active_fault_raw_code = None
             self.active_fault_message = None
         else:
-            # Stuck outside station with free=True: check latest_record error_code
-            # so fault persists across cloud timeout and HA restarts.
+            # Robot is still stuck mid-task outside the dock (in_station=False,
+            # free=True, working_progress > 0): keep unresolved fault active.
             if (
                 self.active_fault_code is None
                 and self.active_fault_message is None
@@ -369,6 +385,7 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         return {
             **status,
+            "in_station": in_station,
             "fault": has_fault,
             "fault_code": self.active_fault_code if has_fault else None,
             "fault_raw_code": self.active_fault_raw_code if has_fault else None,
