@@ -207,6 +207,17 @@ class NarwalStatusSensor(_NarwalBaseSensor):
             return "stopped"
         return current
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        status = self.coordinator.data["status"]
+        if not status.get("fault"):
+            return {}
+        return {
+            "fault_code": status.get("fault_code"),
+            "fault_raw_code": status.get("fault_raw_code"),
+            "fault_message": status.get("fault_message"),
+        }
+
 
 class NarwalLastCleanTimestampSensor(_NarwalBaseSensor):
     """Start or end timestamp of the most recent completed cleaning task."""

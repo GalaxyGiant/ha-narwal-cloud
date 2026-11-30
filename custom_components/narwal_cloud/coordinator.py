@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import NarwalCloudAuthError, NarwalCloudClient, NarwalCloudError
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .error_codes import resolve_fault
 from .map_renderer import narwal_map_from_detail
 from .protocol import NarwalCleanPlan, NarwalMap, NarwalPose
 
@@ -59,6 +60,9 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.live_pose: NarwalPose | None = None
         self.live_pose_updated_at: int = 0
         self.live_trajectory: dict[int, tuple[float, float]] = {}
+        self.active_fault_code: str | None = None
+        self.active_fault_raw_code: str | None = None
+        self.active_fault_message: str | None = None
         self._was_active: bool = False
 
         # Streamlined cleaning controls
@@ -130,6 +134,8 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ):
                 await self._async_refresh_history()
                 self._history_updated_at = now
+
+            status = self._apply_fault_state(status)
 
             last_map_activity = self._map_updated_at or self._map_attempted_at
             if (
@@ -265,6 +271,56 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def map_updated_at(self) -> datetime | None:
         """Return the time the latest cloud map completed loading."""
         return self._map_updated_at
+
+    def _apply_fault_state(self, status: dict[str, Any]) -> dict[str, Any]:
+        """Keep unresolved faults active until the robot docks or resumes work.
+
+        Narwal's cloud work-status clears ``fault`` to False and flips ``free``
+        to True once a faulted task times out, even though the robot is still
+        stuck outside the dock with an unresolved error (saved in latest_record).
+        """
+        raw_fault = bool(status.get("fault"))
+        raw_code = status.get("fault_code")
+        raw_content = status.get("fault_content")
+        in_station = bool(status.get("in_station"))
+        is_free = bool(status.get("free"))
+
+        if raw_fault or (raw_code not in (None, 0, "0", "")):
+            app_code, raw_hex, msg = resolve_fault(raw_code, raw_content)
+            self.active_fault_code = app_code
+            self.active_fault_raw_code = raw_hex
+            self.active_fault_message = msg
+        elif in_station or not is_free:
+            # Robot returned to dock or resumed/started a task -> fault resolved.
+            self.active_fault_code = None
+            self.active_fault_raw_code = None
+            self.active_fault_message = None
+        else:
+            # Stuck outside station with free=True: check latest_record error_code
+            # so fault persists across cloud timeout and HA restarts.
+            if (
+                self.active_fault_code is None
+                and self.active_fault_message is None
+                and isinstance(self.latest_record, dict)
+            ):
+                rec_err = self.latest_record.get("error_code")
+                if rec_err not in (None, 0, "0", ""):
+                    app_code, raw_hex, msg = resolve_fault(rec_err)
+                    self.active_fault_code = app_code
+                    self.active_fault_raw_code = raw_hex
+                    self.active_fault_message = msg
+
+        has_fault = bool(
+            self.active_fault_code is not None
+            or self.active_fault_message is not None
+        )
+        return {
+            **status,
+            "fault": has_fault,
+            "fault_code": self.active_fault_code if has_fault else None,
+            "fault_raw_code": self.active_fault_raw_code if has_fault else None,
+            "fault_message": self.active_fault_message if has_fault else None,
+        }
 
     def ordered_live_trajectory(self) -> list[tuple[float, float]]:
         """Return accumulated live trajectory points in index order."""

@@ -235,6 +235,8 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             "station_work": status.get("station_work"),
             "fault": status.get("fault"),
             "fault_code": status.get("fault_code"),
+            "fault_raw_code": status.get("fault_raw_code"),
+            "fault_message": status.get("fault_message"),
             "clean_strategy": _option_name(
                 STRATEGY_OPTIONS, self.coordinator.clean_strategy
             ),
