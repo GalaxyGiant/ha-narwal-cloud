@@ -65,6 +65,17 @@ class NarwalCleanPlan:
     room_templates: dict[int, bytes] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class NarwalDisplayMap:
+    """Real-time robot pose and incremental trajectory from `map/display_map`."""
+
+    robot_pose: NarwalPose | None = None
+    station_pose: NarwalPose | None = None
+    trajectory_start_index: int = 0
+    trajectory_points: tuple[tuple[float, float], ...] = ()
+    timestamp_ms: int = 0
+
+
 ROOM_TYPE_NAMES = {
     0: "Room",
     1: "Main bedroom",
@@ -265,6 +276,34 @@ def parse_base_status_response(payload: bytes) -> dict[str, int]:
     if not 0 <= battery <= 100:
         raise ValueError("Narwal returned an invalid battery percentage")
     return {"battery_percentage": battery}
+
+
+def parse_display_map(payload: bytes) -> NarwalDisplayMap:
+    """Parse live robot pose and trajectory from ``map/display_map``."""
+    fields = decode_fields(payload)
+    robot_pose = _pose(fields, 1)
+    station_pose = _pose(fields, 5)
+    start_index = _integer(fields, 3, 0)
+    timestamp_ms = _integer(fields, 10, 0)
+
+    points: list[tuple[float, float]] = []
+    raw_traj = _message(fields, 2)
+    if raw_traj:
+        traj_fields = decode_fields(raw_traj)
+        xs_raw = _message(traj_fields, 1)
+        ys_raw = _message(traj_fields, 2)
+        if xs_raw and ys_raw and len(xs_raw) % 4 == 0 and len(ys_raw) % 4 == 0:
+            xs = struct.unpack(f"<{len(xs_raw) // 4}f", xs_raw)
+            ys = struct.unpack(f"<{len(ys_raw) // 4}f", ys_raw)
+            points = list(zip(xs, ys))
+
+    return NarwalDisplayMap(
+        robot_pose=robot_pose,
+        station_pose=station_pose,
+        trajectory_start_index=start_index,
+        trajectory_points=tuple(points),
+        timestamp_ms=timestamp_ms,
+    )
 
 
 _MAX_DESCRIBE_DEPTH = 8

@@ -116,13 +116,15 @@ class NarwalLiveMapCamera(CoordinatorEntity[NarwalCloudCoordinator], Camera):
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
         now = time.monotonic()
-        if now - self._last_map_request >= 15:
+        refresh_gap = 3 if self.coordinator._was_active else 15
+        if now - self._last_map_request >= refresh_gap:
             self._last_map_request = now
             self.coordinator.async_request_map_refresh()
 
         map_data = self.coordinator.map_data
         detail = self.coordinator.data.get("latest_detail")
-        pose = map_data.robot_pose
+        pose = self.coordinator.live_pose or map_data.robot_pose
+        live_traj = self.coordinator.ordered_live_trajectory()
         cache_key = (
             map_data.revision,
             map_data.width,
@@ -130,17 +132,21 @@ class NarwalLiveMapCamera(CoordinatorEntity[NarwalCloudCoordinator], Camera):
             map_data.border,
             zlib.crc32(map_data.compressed_grid),
             map_data.rooms,
-            map_data.robot_pose_update_time,
-            pose.x if pose else None,
-            pose.y if pose else None,
-            pose.angle if pose else None,
+            self.coordinator.live_pose_updated_at or map_data.robot_pose_update_time,
+            round(pose.x, 2) if pose else None,
+            round(pose.y, 2) if pose else None,
+            round(pose.angle, 2) if pose else None,
+            len(live_traj),
             detail.get("record_id") if isinstance(detail, dict) else None,
         )
         if cache_key != self._cached_key or self._cached_image is None:
             if isinstance(detail, dict) and detail.get("map_data"):
                 self._cached_image = await self.hass.async_add_executor_job(
                     lambda: render_clean_report_map(
-                        detail, show_trajectory=False, live_pose=pose
+                        detail,
+                        show_trajectory=False,
+                        live_pose=pose,
+                        live_trajectory=live_traj,
                     )
                 )
             else:
@@ -153,7 +159,10 @@ class NarwalLiveMapCamera(CoordinatorEntity[NarwalCloudCoordinator], Camera):
     @property
     def state(self) -> datetime | str:
         """Return the current map frame time."""
-        timestamp = self.coordinator.map_data.robot_pose_update_time
+        timestamp = (
+            self.coordinator.live_pose_updated_at
+            or self.coordinator.map_data.robot_pose_update_time
+        )
         if timestamp:
             if timestamp > 10_000_000_000:
                 timestamp /= 1000

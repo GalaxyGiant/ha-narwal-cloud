@@ -31,12 +31,15 @@ from .mqtt import (
     async_publish_task_command,
     async_request,
     async_request_base_status,
+    async_request_display_map,
 )
 from .protocol import (
     NarwalCleanPlan,
+    NarwalDisplayMap,
     NarwalMap,
     parse_clean_plans_response,
     parse_base_status_response,
+    parse_display_map,
     parse_map_response,
 )
 
@@ -406,6 +409,26 @@ class NarwalCloudClient:
         except (NarwalMqttError, TimeoutError, ValueError) as err:
             raise NarwalCloudError(
                 "Unable to read the Narwal base status"
+            ) from err
+
+    async def async_get_display_map(
+        self, device_id: str, product_id: str
+    ) -> NarwalDisplayMap:
+        """Return live robot pose and incremental trajectory from MQTT."""
+        broker_url = await self.async_get_broker_url()
+        try:
+            async with asyncio.timeout(6):
+                payload = await async_request_display_map(
+                    broker_url,
+                    self.access_token,
+                    self.client_uuid,
+                    product_id,
+                    device_id,
+                )
+            return parse_display_map(payload)
+        except (NarwalMqttError, TimeoutError, ValueError) as err:
+            raise NarwalCloudError(
+                "Unable to read the Narwal live display map"
             ) from err
 
     async def async_get_broker_url(self) -> str:

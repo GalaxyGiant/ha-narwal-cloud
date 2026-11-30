@@ -526,6 +526,29 @@ async def async_request_base_status(
     return responses[-1]
 
 
+async def async_request_display_map(
+    broker_url: str,
+    access_token: str,
+    client_uuid: str,
+    product_id: str,
+    device_id: str,
+) -> bytes:
+    """Capture one live ``map/display_map`` broadcast while the robot is active."""
+    responses = await _async_request_sequence(
+        broker_url,
+        access_token,
+        client_uuid,
+        product_id,
+        device_id,
+        (
+            ("common/active_robot_publish", _active_robot_body(), True),
+            ("common/notify_app_event", b"\x08\x01", True),
+        ),
+        capture_topic_suffix="map/display_map",
+    )
+    return responses[-1]
+
+
 PROBE_BROADCAST_SUFFIXES = (
     "status/robot_base_status",
     "status/working_status",

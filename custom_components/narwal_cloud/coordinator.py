@@ -14,9 +14,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import NarwalCloudAuthError, NarwalCloudClient, NarwalCloudError
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .map_renderer import narwal_map_from_detail
-from .protocol import NarwalCleanPlan, NarwalMap
+from .protocol import NarwalCleanPlan, NarwalMap, NarwalPose
 
 MAP_REFRESH_INTERVAL = timedelta(minutes=5)
+LIVE_DISPLAY_MAP_INTERVAL = timedelta(seconds=3)
 HISTORY_REFRESH_INTERVAL = timedelta(minutes=5)
 CONSUMABLES_REFRESH_INTERVAL = timedelta(minutes=5)
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +54,11 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._map_updated_at: datetime | None = None
         self._map_attempted_at: datetime | None = None
         self._map_refresh_task: asyncio.Task[None] | None = None
+        self._live_display_updated_at: datetime | None = None
+        self._live_display_task: asyncio.Task[None] | None = None
+        self.live_pose: NarwalPose | None = None
+        self.live_pose_updated_at: int = 0
+        self.live_trajectory: dict[int, tuple[float, float]] = {}
         self._was_active: bool = False
 
         # Streamlined cleaning controls
@@ -81,9 +87,32 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             status = {**status, **base_status}
 
             now = datetime.now().astimezone()
-            is_active = not bool(status.get("in_station")) and not bool(status.get("free"))
+            is_active = not bool(status.get("free")) and (
+                not bool(status.get("in_station")) or bool(status.get("station_work"))
+            )
+            just_started = not self._was_active and is_active
             just_finished = self._was_active and not is_active
             self._was_active = is_active
+
+            if just_started:
+                self.live_trajectory.clear()
+            elif just_finished:
+                self.live_trajectory.clear()
+                self.live_pose = self.map_data.station
+                self.live_pose_updated_at = int(now.timestamp() * 1000)
+
+            if is_active and (
+                self._live_display_updated_at is None
+                or now - self._live_display_updated_at >= LIVE_DISPLAY_MAP_INTERVAL
+            ):
+                if (
+                    self._live_display_task is None
+                    or self._live_display_task.done()
+                ):
+                    self._live_display_task = asyncio.create_task(
+                        self._async_refresh_live_display_map(),
+                        name=f"{DOMAIN}-live-display-map",
+                    )
 
             if (
                 self._consumables_updated_at is None
@@ -237,8 +266,49 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return the time the latest cloud map completed loading."""
         return self._map_updated_at
 
+    def ordered_live_trajectory(self) -> list[tuple[float, float]]:
+        """Return accumulated live trajectory points in index order."""
+        if not self.live_trajectory:
+            return []
+        return [self.live_trajectory[idx] for idx in sorted(self.live_trajectory)]
+
+    async def _async_refresh_live_display_map(self) -> None:
+        """Capture live robot pose and incremental trajectory from MQTT."""
+        self._live_display_updated_at = datetime.now().astimezone()
+        try:
+            display = await self.client.async_get_display_map(
+                self.device_id, self.product_id
+            )
+        except NarwalCloudError:
+            _LOGGER.debug("Narwal live display_map unavailable", exc_info=True)
+            return
+
+        changed = False
+        if display.robot_pose is not None:
+            self.live_pose = display.robot_pose
+            self.live_pose_updated_at = display.timestamp_ms or int(
+                datetime.now().timestamp() * 1000
+            )
+            changed = True
+        if display.trajectory_points:
+            start_idx = display.trajectory_start_index
+            if self.live_trajectory and start_idx < 20 and max(self.live_trajectory) > 100:
+                self.live_trajectory.clear()
+            for offset, pt in enumerate(display.trajectory_points):
+                self.live_trajectory[start_idx + offset] = pt
+            changed = True
+        if changed and self.data is not None:
+            self.async_set_updated_data({**self.data})
+
     def async_request_map_refresh(self) -> None:
-        """Schedule a map refresh without blocking a camera request."""
+        """Schedule a live display-map or full-map refresh without blocking camera."""
+        if self._was_active:
+            if self._live_display_task is None or self._live_display_task.done():
+                self._live_display_task = self.hass.async_create_task(
+                    self._async_refresh_live_display_map(),
+                    name=f"{DOMAIN}-live-display-camera-refresh",
+                )
+            return
         if self._map_refresh_task is None or self._map_refresh_task.done():
             self._map_refresh_task = self.hass.async_create_task(
                 self._async_refresh_map_metadata(refresh_plans=False),

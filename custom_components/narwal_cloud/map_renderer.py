@@ -234,6 +234,7 @@ def render_clean_report_map(
     *,
     show_trajectory: bool = True,
     live_pose: NarwalPose | None = None,
+    live_trajectory: list[tuple[float, float]] | None = None,
     scale: int = 4,
 ) -> bytes:
     """Render a clean-record/detail floorplan as a pastel Narwal-style PNG.
@@ -358,6 +359,10 @@ def render_clean_report_map(
             pts = [world_to_px(x, y) for x, y in traj_points]
             odraw.line(pts, fill=(255, 255, 255, 215), width=max(5, scale + 2), joint="curve")
             odraw.line(pts, fill=(59, 130, 246, 240), width=max(2, scale // 2 + 1), joint="curve")
+    elif live_trajectory and len(live_trajectory) >= 2:
+        pts = [world_to_px(x, y) for x, y in live_trajectory]
+        odraw.line(pts, fill=(255, 255, 255, 215), width=max(5, scale + 2), joint="curve")
+        odraw.line(pts, fill=(59, 130, 246, 240), width=max(2, scale // 2 + 1), joint="curve")
 
     station = (detail.get("station") or {}).get("location")
     if isinstance(station, dict) and "x" in station and "y" in station:
