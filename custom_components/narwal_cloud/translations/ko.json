@@ -4,6 +4,9 @@
       "last_clean_map": { "name": "최근 청소 지도" },
       "map": { "name": "실시간 지도" }
     },
+    "text": {
+      "room_clean_order": { "name": "방 청소 순서" }
+    },
     "select": {
       "clean_strategy": {
         "name": "청소 방식",

@@ -26,11 +26,11 @@ async def async_setup_entry(
 
     @callback
     def _async_sync_rooms() -> None:
+        coordinator.sync_discovered_rooms()
         new_entities: list[NarwalRoomSwitch] = []
         for room in coordinator.map_data.rooms:
             if room.room_id not in added_room_ids:
                 added_room_ids.add(room.room_id)
-                coordinator.selected_rooms.add(room.room_id)
                 new_entities.append(NarwalRoomSwitch(coordinator, room.room_id, room.name))
         if new_entities:
             async_add_entities(new_entities)
@@ -40,7 +40,11 @@ async def async_setup_entry(
 
 
 class NarwalRoomSwitch(CoordinatorEntity[NarwalCloudCoordinator], SwitchEntity):
-    """Toggle whether a room is included when the next cleaning task starts."""
+    """Toggle whether a room is included when the next cleaning task starts.
+
+    Turning switches OFF and ON appends the room to the end of the cleaning
+    order, matching the Narwal app's tap-to-order behavior.
+    """
 
     _attr_has_entity_name = True
     _attr_icon = "mdi:floor-plan"
@@ -76,14 +80,17 @@ class NarwalRoomSwitch(CoordinatorEntity[NarwalCloudCoordinator], SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"room_id": self._room_id}
+        return {
+            "room_id": self._room_id,
+            "order": self.coordinator.room_order_position(self._room_id),
+        }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self.coordinator.selected_rooms.add(self._room_id)
+        self.coordinator.select_room(self._room_id)
         self.async_write_ha_state()
         self.coordinator.async_update_listeners()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self.coordinator.selected_rooms.discard(self._room_id)
+        self.coordinator.deselect_room(self._room_id)
         self.async_write_ha_state()
         self.coordinator.async_update_listeners()

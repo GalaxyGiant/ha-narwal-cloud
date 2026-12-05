@@ -74,12 +74,107 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.cleaning_precision: int = 1   # 1=표준, 2=정밀
         self._user_overridden_options: set[str] = set()
         self._options_synced_record_id: Any = None
-        self.selected_rooms: set[int] = set()
+        self.selected_rooms: list[int] = []
+        self._known_room_ids: set[int] = set()
 
     def set_user_option(self, key: str, value: Any) -> None:
         """Store a user-selected cleaning option so polling does not overwrite it."""
         setattr(self, key, value)
         self._user_overridden_options.add(key)
+
+    def _preferred_room_order(self) -> list[int]:
+        """Return the most recent app cleaning order from latest record/detail."""
+        for source in (self.latest_detail, self.latest_record):
+            if not isinstance(source, dict):
+                continue
+            clean_task = source.get("clean_task")
+            if isinstance(clean_task, dict):
+                items = clean_task.get("items")
+                if isinstance(items, list) and items:
+                    ordered: list[tuple[int, int]] = []
+                    for idx, item in enumerate(items):
+                        if not isinstance(item, dict):
+                            continue
+                        zone = item.get("zone")
+                        if isinstance(zone, dict) and zone.get("zone_id"):
+                            ordered.append(
+                                (int(item.get("order") or idx + 1), int(zone["zone_id"]))
+                            )
+                    if ordered:
+                        ordered.sort(key=lambda pair: pair[0])
+                        return [rid for _, rid in ordered]
+            clean_order = source.get("clean_order")
+            if isinstance(clean_order, list) and clean_order:
+                return [int(rid) for rid in clean_order]
+        return []
+
+    def sync_discovered_rooms(self) -> None:
+        """Register newly discovered rooms in app-preferred order (default ON)."""
+        available = [room.room_id for room in self.map_data.rooms]
+        new_ids = [rid for rid in available if rid not in self._known_room_ids]
+        if not new_ids:
+            return
+        preferred = self._preferred_room_order()
+        ordered_new = [rid for rid in preferred if rid in new_ids]
+        for rid in new_ids:
+            if rid not in ordered_new:
+                ordered_new.append(rid)
+        for rid in ordered_new:
+            self._known_room_ids.add(rid)
+            if rid not in self.selected_rooms:
+                self.selected_rooms.append(rid)
+
+    def select_room(self, room_id: int) -> None:
+        """Enable a room and append it to the end of the cleaning order."""
+        if room_id not in self.selected_rooms:
+            self.selected_rooms.append(room_id)
+
+    def deselect_room(self, room_id: int) -> None:
+        """Disable a room and remove it from the cleaning order."""
+        if room_id in self.selected_rooms:
+            self.selected_rooms.remove(room_id)
+
+    def room_order_position(self, room_id: int) -> int | None:
+        """Return 1-based cleaning order position for a room, or None if OFF."""
+        try:
+            return self.selected_rooms.index(room_id) + 1
+        except ValueError:
+            return None
+
+    def room_order_text(self) -> str:
+        """Format the active cleaning order as a comma-separated room name list."""
+        names = {room.room_id: room.name for room in self.map_data.rooms}
+        return ", ".join(names.get(rid, str(rid)) for rid in self.selected_rooms)
+
+    def set_room_order_from_text(self, raw: str) -> None:
+        """Parse comma/arrow-separated room names or IDs into selected_rooms order."""
+        rooms = self.map_data.rooms
+        if not rooms:
+            return
+        by_norm_name: dict[str, int] = {}
+        valid_ids: set[int] = set()
+        for room in rooms:
+            valid_ids.add(room.room_id)
+            norm = "".join(room.name.lower().split())
+            by_norm_name[norm] = room.room_id
+            by_norm_name[room.name.strip().lower()] = room.room_id
+
+        normalized = raw.replace("→", ",").replace(">", ",").replace("\n", ",")
+        new_order: list[int] = []
+        for token in normalized.split(","):
+            part = token.strip()
+            if not part:
+                continue
+            rid: int | None = None
+            if part.isdigit() and int(part) in valid_ids:
+                rid = int(part)
+            else:
+                key = "".join(part.lower().split())
+                rid = by_norm_name.get(key) or by_norm_name.get(part.lower())
+            if rid is not None and rid not in new_order:
+                new_order.append(rid)
+
+        self.selected_rooms = new_order
 
     def _sync_options_from_record(self, record: dict[str, Any]) -> None:
         """Initialize cleaning options from the most recent record's clean_task."""

@@ -4,6 +4,9 @@
       "last_clean_map": { "name": "Last clean map" },
       "map": { "name": "Live map" }
     },
+    "text": {
+      "room_clean_order": { "name": "Room cleaning order" }
+    },
     "select": {
       "clean_strategy": {
         "name": "Clean strategy",

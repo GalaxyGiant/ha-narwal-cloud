@@ -150,10 +150,12 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             action = "start_clean"
             if not self.coordinator.map_data.rooms:
                 await self.coordinator.async_refresh_rooms()
+            self.coordinator.sync_discovered_rooms()
             all_room_ids = [room.room_id for room in self.coordinator.map_data.rooms]
+            available_set = set(all_room_ids)
             if self.coordinator.selected_rooms:
                 room_ids = [
-                    rid for rid in all_room_ids if rid in self.coordinator.selected_rooms
+                    rid for rid in self.coordinator.selected_rooms if rid in available_set
                 ] or all_room_ids
             else:
                 room_ids = all_room_ids
@@ -272,7 +274,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             ),
             "selected_rooms": [
                 room_name_by_id.get(rid, str(rid))
-                for rid in sorted(self.coordinator.selected_rooms)
+                for rid in self.coordinator.selected_rooms
             ],
             "rooms": {
                 str(room.room_id): room.name
