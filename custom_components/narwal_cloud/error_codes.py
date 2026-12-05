@@ -27,6 +27,7 @@ FAULT_BY_HEX: dict[str, tuple[str, str]] = {
     '0x01010063': ('3007', '자동 직배수 모듈에 이상이 있습니다. 고객 서비스팀에 문의하십시오.'),
     '0x01010064': ('3008', '자동 직배수 모듈에 이상이 있습니다. 고객 서비스팀에 문의하십시오.'),
     '0x01010065': ('3009', '자동 직배수 모듈에 이상이 있습니다. 고객 서비스팀에 문의하십시오.'),
+    '0x01010072': ('0x01010072', '물걸레 모듈 에러. 물걸레 모듈을 확인해 주세요.'),
     '0x01010090': ('2009', '기지국 이상입니다. 고객센터에 연락하여 처리하시기 바랍니다.'),
     '0x01010091': ('2010', '베이스 스테이션 이상입니다. 고객센터에 연락하여 처리하시기 바랍니다.'),
     '0x01010093': ('2012', '스테이션 이상, 고객서비스팀에 문의하십시오.'),
@@ -468,14 +469,30 @@ FAULT_BY_APP_CODE: dict[str, str] = {
 }
 
 
+def _extract_fault_content(fault_content: object) -> str | None:
+    """Extract a readable message from Narwal's fault_content field (str or dict)."""
+    if not fault_content:
+        return None
+    if isinstance(fault_content, str):
+        text = fault_content.strip()
+        return text or None
+    if isinstance(fault_content, dict):
+        for key in ("message", "content", "msg", "title", "desc", "description"):
+            val = fault_content.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return str(fault_content)
+
+
 def resolve_fault(
     raw_code: int | str | None,
-    fault_content: str | None = None,
+    fault_content: object = None,
 ) -> tuple[str | None, str | None, str | None]:
     """Return ``(app_code, raw_hex, message)`` for a Narwal fault code."""
+    content_msg = _extract_fault_content(fault_content)
     if raw_code is None or raw_code in (0, "0", ""):
-        if fault_content:
-            return None, None, str(fault_content)
+        if content_msg:
+            return None, None, content_msg
         return None, None, None
 
     raw_hex: str | None = None
@@ -491,10 +508,10 @@ def resolve_fault(
 
     if raw_hex and raw_hex in FAULT_BY_HEX:
         app_code, message = FAULT_BY_HEX[raw_hex]
-        return (app_code or code_str), raw_hex, message
+        return (app_code or code_str), raw_hex, content_msg or message
 
     if code_str in FAULT_BY_APP_CODE:
-        return code_str, raw_hex, FAULT_BY_APP_CODE[code_str]
+        return code_str, raw_hex, content_msg or FAULT_BY_APP_CODE[code_str]
 
-    fallback_msg = str(fault_content) if fault_content else f"오류 코드 {code_str}"
+    fallback_msg = content_msg or f"오류 코드 {code_str}"
     return code_str, raw_hex, fallback_msg

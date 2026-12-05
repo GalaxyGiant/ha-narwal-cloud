@@ -122,10 +122,11 @@ class NarwalCloudClient:
     def _headers(self, country: str | None = None) -> dict[str, str]:
         """Return the non-identifying Android client headers expected by Narwal."""
         active_country = country or self._country
+        language = "ko-KR" if active_country == "KR" else "en-US"
         return {
             "accept-encoding": "gzip",
             "aiot-application-id": CLIENT_APPLICATION_ID,
-            "app-language": "en-US",
+            "app-language": language,
             "app-version": CLIENT_APP_VERSION,
             "app_type": "normal",
             "app_version": CLIENT_APP_VERSION,
@@ -136,7 +137,7 @@ class NarwalCloudClient:
             "is_app": "true",
             "is_beta": "false",
             "ismainland": "0",
-            "language_code": "en-US",
+            "language_code": language,
             "platform": "android",
             "uuid": self.client_uuid,
             "version_code": CLIENT_VERSION_CODE,
