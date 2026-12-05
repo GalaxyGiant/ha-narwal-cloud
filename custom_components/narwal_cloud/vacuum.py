@@ -123,6 +123,19 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
         )
         await self.coordinator.async_request_refresh()
 
+    def _active_map_id(self) -> int:
+        for source in (
+            self.coordinator.data.get("status"),
+            self.coordinator.latest_detail,
+            self.coordinator.latest_record,
+        ):
+            if isinstance(source, dict) and source.get("map_id"):
+                try:
+                    return int(source["map_id"])
+                except (TypeError, ValueError):
+                    pass
+        return 1
+
     async def async_start(self) -> None:
         """Resume a paused task or start cleaning selected rooms (or all rooms)."""
         status = self.coordinator.data["status"]
@@ -134,7 +147,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             action = "resume"
             room_ids = None
         else:
-            action = "easy_clean_start"
+            action = "start_clean"
             if not self.coordinator.map_data.rooms:
                 await self.coordinator.async_refresh_rooms()
             all_room_ids = [room.room_id for room in self.coordinator.map_data.rooms]
@@ -155,6 +168,7 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
             humidity=self.coordinator.mop_humidity,
             cycles=self.coordinator.cleaning_cycles,
             precision=self.coordinator.cleaning_precision,
+            map_id=self._active_map_id(),
             room_templates=self.coordinator.room_templates_for_mode(mode),
         )
         await self.coordinator.async_request_refresh()
@@ -200,13 +214,14 @@ class NarwalCloudVacuum(CoordinatorEntity[NarwalCloudCoordinator], StateVacuumEn
         await self.coordinator.client.async_send_task_command(
             self.coordinator.device_id,
             self.coordinator.product_id,
-            "easy_clean_start",
+            "start_clean",
             room_ids,
             mode=mode,
             suction=self.coordinator.suction_power,
             humidity=self.coordinator.mop_humidity,
             cycles=self.coordinator.cleaning_cycles,
             precision=self.coordinator.cleaning_precision,
+            map_id=self._active_map_id(),
             room_templates=self.coordinator.room_templates_for_mode(mode),
         )
         await self.coordinator.async_request_refresh()

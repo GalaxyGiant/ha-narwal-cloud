@@ -140,6 +140,71 @@ def _easy_clean_body(
     return body
 
 
+def _start_clean_body(
+    room_ids: list[int],
+    mode: int = 4,
+    suction: int = 2,
+    humidity: int = 2,
+    cycles: int = 1,
+    precision: int = 1,
+    map_id: int = 1,
+) -> bytes:
+    """Build a ``clean/start_clean`` StartClean_Request protobuf for Z10 Ultra+.
+
+    Schema:
+      StartClean_Request { 1: CleanTask }
+      CleanTask { 1: map_id, 2: repeated CleanItem, 3: TaskOption, 5: task_type }
+      CleanItem { 1: ZoneOption{1: 1, 2: room_id}, 2: CleanParam, 3: order }
+      CleanParam { 1: mode, 2: fan_level, 3: mop_strength, 4: mop_humidity,
+                   5: sweep_time, 6: mop_time, 7: sweep_mop_sync_time,
+                   8: overlap_level, 9: enable_smart_mode }
+    """
+    if mode not in range(1, 6):
+        raise ValueError(f"Unsupported Narwal cleaning mode: {mode}")
+    if suction not in range(1, 4) or humidity not in range(1, 4):
+        raise ValueError("Narwal suction and humidity must be between 1 and 3")
+    if cycles not in range(1, 4):
+        raise ValueError("Narwal cleaning cycles must be between 1 and 3")
+    if precision not in range(1, 3):
+        raise ValueError("Narwal cleaning precision must be 1 or 2")
+
+    smart_mode = mode == 1
+    if mode == 2:
+        task_type, param_mode, pass_tags = 1, 2, (5,)
+    elif mode == 3:
+        task_type, param_mode, pass_tags = 2, 3, (6,)
+    elif mode == 5:
+        task_type, param_mode, pass_tags = 3, 5, (5, 6)
+    else:
+        # mode == 4 (Vacuum & Mop) or mode == 1 (Freo Mind smart mode)
+        task_type, param_mode, pass_tags = 4, 4, (7,)
+
+    task_bytes = _protobuf_varint(1, max(1, int(map_id)))
+    for order, room_id in enumerate(room_ids, start=1):
+        zone = _protobuf_varint(1, 1) + _protobuf_varint(2, room_id)
+        param = (
+            _protobuf_varint(1, param_mode)
+            + _protobuf_varint(2, suction)
+            + _protobuf_varint(3, 1)
+            + _protobuf_varint(4, humidity)
+        )
+        for tag in pass_tags:
+            param += _protobuf_varint(tag, cycles)
+        param += _protobuf_varint(8, precision)
+        if smart_mode:
+            param += _protobuf_varint(9, 1)
+        item = (
+            _protobuf_message(1, zone)
+            + _protobuf_message(2, param)
+            + _protobuf_varint(3, order)
+        )
+        task_bytes += _protobuf_message(2, item)
+    task_option = _protobuf_varint(1, 1) if smart_mode else b""
+    task_bytes += _protobuf_message(3, task_option)
+    task_bytes += _protobuf_varint(5, task_type)
+    return _protobuf_message(1, task_bytes)
+
+
 def _force_end_body() -> bytes:
     """Build the task termination body captured from the official app."""
     return _protobuf_message(2, b"\x01\x02")
@@ -716,12 +781,14 @@ async def async_publish_task_command(
     humidity: int = 2,
     cycles: int = 1,
     precision: int = 1,
+    map_id: int = 1,
     room_templates: dict[int, bytes] | None = None,
 ) -> None:
     """Publish one captured task command using a short-lived MQTT session."""
     if action not in {
         "pause",
         "resume",
+        "start_clean",
         "easy_clean_start",
         "force_end",
         "recall",
@@ -730,7 +797,20 @@ async def async_publish_task_command(
     }:
         raise ValueError(f"Unsupported Narwal task action: {action}")
 
-    if action == "easy_clean_start":
+    activate = False
+    if action == "start_clean":
+        topic_suffix = "clean/start_clean"
+        command_body = _start_clean_body(
+            room_ids or [],
+            mode=mode,
+            suction=suction,
+            humidity=humidity,
+            cycles=cycles,
+            precision=precision,
+            map_id=map_id,
+        )
+        activate = True
+    elif action == "easy_clean_start":
         topic_suffix = "clean/easy_clean/start"
         command_body = _easy_clean_body(
             room_ids or [],
@@ -764,5 +844,6 @@ async def async_publish_task_command(
         device_id,
         topic_suffix,
         command_body,
+        activate_robot=activate,
         response_required=action != "finish_station",
     )

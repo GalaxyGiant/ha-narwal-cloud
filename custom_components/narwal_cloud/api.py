@@ -518,6 +518,7 @@ class NarwalCloudClient:
         humidity: int = 2,
         cycles: int = 1,
         precision: int = 1,
+        map_id: int = 1,
         room_templates: dict[int, bytes] | None = None,
     ) -> None:
         """Send a captured task command through Narwal MQTT."""
@@ -536,6 +537,7 @@ class NarwalCloudClient:
                 humidity=humidity,
                 cycles=cycles,
                 precision=precision,
+                map_id=map_id,
                 room_templates=room_templates,
             )
         except NarwalMqttError as err:

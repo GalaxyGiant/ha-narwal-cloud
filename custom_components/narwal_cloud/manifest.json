@@ -6,5 +6,5 @@
   "documentation": "https://github.com/GalaxyGiant/ha-narwal-cloud",
   "iot_class": "cloud_polling",
   "requirements": [],
-  "version": "0.9.11"
+  "version": "0.9.12"
 }
