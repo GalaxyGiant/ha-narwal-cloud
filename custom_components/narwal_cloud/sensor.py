@@ -458,12 +458,24 @@ class NarwalLastCleanDetailSensor(_NarwalBaseSensor):
         report = _latest_report(self.coordinator)
         if not report:
             return {}
+        task_res = report.get("task_res")
+        if task_res is None:
+            task_res = report.get("record_status")
+        if task_res == 1:
+            # Normal completion: do not expose transient/non-fatal error codes as a failure cause.
+            return {
+                "error_code": None,
+                "error_raw_code": None,
+                "fault_message": None,
+                "task_res": task_res,
+                "record_id": report.get("record_id"),
+            }
         app_code, raw_hex, fault_msg = resolve_fault(report.get("error_code"))
         return {
             "error_code": app_code,
             "error_raw_code": raw_hex,
             "fault_message": fault_msg,
-            "task_res": report.get("task_res") or report.get("record_status"),
+            "task_res": task_res,
             "record_id": report.get("record_id"),
         }
 
