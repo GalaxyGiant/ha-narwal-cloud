@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import NarwalCloudAuthError, NarwalCloudClient, NarwalCloudError
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
-from .error_codes import resolve_fault
+from .error_codes import is_non_fatal_fault, resolve_fault
 from .map_renderer import narwal_map_from_detail
 from .protocol import NarwalCleanPlan, NarwalMap, NarwalPose
 
@@ -449,6 +449,13 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else 0
         )
 
+        if is_non_fatal_fault(raw_code):
+            # Ignore transient/auto-recovering station status codes (e.g. 0x01010072)
+            # that Narwal's official app does not treat as active robot errors.
+            raw_fault = False
+            raw_code = None
+            raw_content = None
+
         if raw_fault or (raw_code not in (None, 0, "0", "")):
             app_code, raw_hex, msg = resolve_fault(raw_code, raw_content)
             self.active_fault_code = app_code
@@ -468,7 +475,7 @@ class NarwalCloudCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and isinstance(self.latest_record, dict)
             ):
                 rec_err = self.latest_record.get("error_code")
-                if rec_err not in (None, 0, "0", ""):
+                if rec_err not in (None, 0, "0", "") and not is_non_fatal_fault(rec_err):
                     app_code, raw_hex, msg = resolve_fault(rec_err)
                     self.active_fault_code = app_code
                     self.active_fault_raw_code = raw_hex

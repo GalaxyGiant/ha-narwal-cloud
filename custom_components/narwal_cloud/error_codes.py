@@ -485,6 +485,36 @@ def _extract_fault_content(fault_content: object) -> str | None:
     return str(fault_content)
 
 
+# Non-fatal / auto-recovering internal status codes that Narwal's official app
+# does not surface as active robot errors (e.g. station status notifications
+# recorded during normal vacuum-then-mop runs).
+NON_FATAL_FAULT_HEX_CODES: frozenset[str] = frozenset({
+    '0x01010072',
+})
+
+
+def _to_raw_hex(raw_code: int | str | None) -> str | None:
+    """Normalize a Narwal numeric or hex fault code to lowercase 0xXXXXXXXX."""
+    if raw_code is None or raw_code in (0, "0", ""):
+        return None
+    if isinstance(raw_code, int):
+        return f"0x{raw_code:08x}"
+    code_str = str(raw_code).strip()
+    if code_str.lower().startswith("0x"):
+        return code_str.lower()
+    if code_str.isdigit():
+        num = int(code_str)
+        if num > 99999:
+            return f"0x{num:08x}"
+    return None
+
+
+def is_non_fatal_fault(raw_code: int | str | None) -> bool:
+    """Return True if raw_code is a transient/non-fatal internal status code."""
+    raw_hex = _to_raw_hex(raw_code)
+    return bool(raw_hex and raw_hex in NON_FATAL_FAULT_HEX_CODES)
+
+
 def resolve_fault(
     raw_code: int | str | None,
     fault_content: object = None,
@@ -496,16 +526,8 @@ def resolve_fault(
             return None, None, content_msg
         return None, None, None
 
-    raw_hex: str | None = None
     code_str = str(raw_code).strip()
-    if isinstance(raw_code, int):
-        raw_hex = f"0x{raw_code:08x}"
-    elif code_str.lower().startswith("0x"):
-        raw_hex = code_str.lower()
-    elif code_str.isdigit():
-        num = int(code_str)
-        if num > 99999:
-            raw_hex = f"0x{num:08x}"
+    raw_hex = _to_raw_hex(raw_code)
 
     if raw_hex and raw_hex in FAULT_BY_HEX:
         app_code, message = FAULT_BY_HEX[raw_hex]
